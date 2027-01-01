@@ -5,6 +5,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:marginalia/core/fonts/aurelia_fonts.dart';
 import 'package:marginalia/features/wallpaper/domain/composition_models.dart';
+import 'package:marginalia/features/wallpaper/domain/grid_alignment_engine.dart';
 import 'package:marginalia/features/wallpaper/domain/studio_controller.dart';
 import 'package:marginalia/features/wallpaper/domain/studio_presets.dart';
 
@@ -96,25 +97,14 @@ class CompositionCanvasWidget extends StatelessWidget {
                   );
                 }),
 
-                // 5. Visual-only Alignment & Safe Area Guides (NEVER exported)
-                if (interactive && (controller?.showVerticalCenterGuide ?? false))
+                // 5. Visual-only Grid, Margin, Dynamic Alignment & Safe-Area Guides (NEVER exported)
+                if (interactive && controller != null)
                   Positioned.fill(
                     child: IgnorePointer(
-                      child: Center(
-                        child: Container(
-                          width: 1.2,
-                          color: const Color(0xFF829477).withValues(alpha: 0.85),
-                        ),
-                      ),
-                    ),
-                  ),
-                if (interactive && (controller?.showHorizontalCenterGuide ?? false))
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: Center(
-                        child: Container(
-                          height: 1.2,
-                          color: const Color(0xFF829477).withValues(alpha: 0.85),
+                      child: CustomPaint(
+                        painter: _GridAndGuidesPainter(
+                          settings: controller!.gridSettings,
+                          activeGuides: controller!.activeGuides,
                         ),
                       ),
                     ),
@@ -610,4 +600,80 @@ class _SafeAreaGuidesOverlay extends StatelessWidget {
       ),
     );
   }
+}
+
+class _GridAndGuidesPainter extends CustomPainter {
+  _GridAndGuidesPainter({
+    required this.settings,
+    required this.activeGuides,
+  });
+
+  final GridSettings settings;
+  final List<AlignmentGuideLine> activeGuides;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // 1. Configurable Grid Lines (Square / 3x3 / 4x4 / 5x5 / 6x6)
+    if (settings.visible) {
+      final gridPaint = Paint()
+        ..color = Colors.white.withValues(alpha: 0.24)
+        ..strokeWidth = 0.8;
+      final divs = settings.gridType.divisions;
+      for (var i = 1; i < divs; i++) {
+        final x = (size.width / divs) * i;
+        final y = (size.height / divs) * i;
+        canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
+        canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+      }
+      if (settings.showCenterLines) {
+        final centerPaint = Paint()
+          ..color = const Color(0xFFA8B79A).withValues(alpha: 0.45)
+          ..strokeWidth = 1.0;
+        canvas.drawLine(
+          Offset(size.width / 2, 0),
+          Offset(size.width / 2, size.height),
+          centerPaint,
+        );
+        canvas.drawLine(
+          Offset(0, size.height / 2),
+          Offset(size.width, size.height / 2),
+          centerPaint,
+        );
+      }
+    }
+
+    // 2. Margin Guides
+    if (settings.showMarginGuides) {
+      final marginPaint = Paint()
+        ..color = const Color(0xFFD9A6A0).withValues(alpha: 0.5)
+        ..strokeWidth = 1.0
+        ..style = PaintingStyle.stroke;
+      final mx = size.width * GridAlignmentEngine.canvasMargin;
+      final my = size.height * GridAlignmentEngine.canvasMargin;
+      canvas.drawRect(
+        Rect.fromLTRB(mx, my, size.width - mx, size.height - my),
+        marginPaint,
+      );
+    }
+
+    // 3. Dynamic Alignment & Equal-Spacing Guides (active during drag only)
+    for (final guide in activeGuides) {
+      final paint = Paint()
+        ..color = guide.isEqualSpacing
+            ? const Color(0xFFD9A6A0)
+            : const Color(0xFF829477)
+        ..strokeWidth = 1.6;
+      if (guide.orientation == GuideOrientation.vertical) {
+        final x = guide.position * size.width;
+        canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
+      } else {
+        final y = guide.position * size.height;
+        canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _GridAndGuidesPainter oldDelegate) =>
+      oldDelegate.settings != settings || oldDelegate.activeGuides != activeGuides;
 }

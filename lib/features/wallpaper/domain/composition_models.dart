@@ -1,9 +1,30 @@
 import 'dart:convert';
 import 'dart:ui';
 
+import 'package:marginalia/features/wallpaper/domain/grid_alignment_engine.dart';
 import 'package:uuid/uuid.dart';
 
 const _uuid = Uuid();
+
+enum NoteConversionMode {
+  preserveAppearance('Preserve Note Appearance'),
+  customise('Customise as Wallpaper'),
+  keepLayout('Keep Original Note Layout'),
+  scratch('Blank Canvas');
+
+  const NoteConversionMode(this.label);
+  final String label;
+}
+
+enum LayoutFitMode {
+  scaleToFit('Scale to Fit'),
+  crop('Crop'),
+  section('Select Section'),
+  freePosition('Adjust Position');
+
+  const LayoutFitMode(this.label);
+  final String label;
+}
 
 enum ElementKind { text, image, sticker, shape }
 
@@ -497,17 +518,22 @@ class WallpaperComposition {
     required this.id,
     required this.name,
     this.sourceNoteId,
+    this.conversionMode = NoteConversionMode.scratch,
+    this.layoutFitMode = LayoutFitMode.scaleToFit,
     this.aspectPreset = '9:19.5',
     this.customAspectRatio = 9 / 19.5,
     this.background = const CompositionBackground(),
     this.layout,
     this.elements = const [],
     this.drawings = const [],
+    this.gridSettings = const GridSettings(),
   });
 
   final String id;
   final String name;
   final String? sourceNoteId;
+  final NoteConversionMode conversionMode;
+  final LayoutFitMode layoutFitMode;
   /// 9:16 | 9:19.5 | 9:20 | device | custom
   final String aspectPreset;
   final double customAspectRatio;
@@ -515,6 +541,7 @@ class WallpaperComposition {
   final CollageLayout? layout;
   final List<CanvasElement> elements;
   final List<DrawingStroke> drawings;
+  final GridSettings gridSettings;
 
   double resolvedAspectRatio(Size deviceSize) {
     switch (aspectPreset) {
@@ -540,6 +567,8 @@ class WallpaperComposition {
     String? id,
     String? name,
     String? sourceNoteId,
+    NoteConversionMode? conversionMode,
+    LayoutFitMode? layoutFitMode,
     String? aspectPreset,
     double? customAspectRatio,
     CompositionBackground? background,
@@ -547,17 +576,21 @@ class WallpaperComposition {
     bool clearLayout = false,
     List<CanvasElement>? elements,
     List<DrawingStroke>? drawings,
+    GridSettings? gridSettings,
   }) {
     return WallpaperComposition(
       id: id ?? this.id,
       name: name ?? this.name,
       sourceNoteId: sourceNoteId ?? this.sourceNoteId,
+      conversionMode: conversionMode ?? this.conversionMode,
+      layoutFitMode: layoutFitMode ?? this.layoutFitMode,
       aspectPreset: aspectPreset ?? this.aspectPreset,
       customAspectRatio: customAspectRatio ?? this.customAspectRatio,
       background: background ?? this.background,
       layout: clearLayout ? null : (layout ?? this.layout),
       elements: elements ?? this.elements,
       drawings: drawings ?? this.drawings,
+      gridSettings: gridSettings ?? this.gridSettings,
     );
   }
 
@@ -567,12 +600,15 @@ class WallpaperComposition {
         'id': id,
         'name': name,
         'sourceNoteId': sourceNoteId,
+        'conversionMode': conversionMode.name,
+        'layoutFitMode': layoutFitMode.name,
         'aspectPreset': aspectPreset,
         'customAspectRatio': customAspectRatio,
         'background': background.toJson(),
         'layout': layout?.toJson(),
         'elements': elements.map((e) => e.toJson()).toList(),
         'drawings': drawings.map((d) => d.toJson()).toList(),
+        'gridSettings': gridSettings.toJson(),
       };
 
   factory WallpaperComposition.fromJsonString(String raw) =>
@@ -583,6 +619,14 @@ class WallpaperComposition {
         id: json['id'] as String,
         name: (json['name'] as String?) ?? 'Untitled Wallpaper',
         sourceNoteId: json['sourceNoteId'] as String?,
+        conversionMode: NoteConversionMode.values.firstWhere(
+          (m) => m.name == json['conversionMode'],
+          orElse: () => NoteConversionMode.scratch,
+        ),
+        layoutFitMode: LayoutFitMode.values.firstWhere(
+          (m) => m.name == json['layoutFitMode'],
+          orElse: () => LayoutFitMode.scaleToFit,
+        ),
         aspectPreset: (json['aspectPreset'] as String?) ?? '9:19.5',
         customAspectRatio: (json['customAspectRatio'] as num?)?.toDouble() ?? (9 / 19.5),
         background: json['background'] != null
@@ -597,5 +641,8 @@ class WallpaperComposition {
         drawings: (json['drawings'] as List? ?? const [])
             .map((d) => DrawingStroke.fromJson(d as Map<String, dynamic>))
             .toList(),
+        gridSettings: json['gridSettings'] != null
+            ? GridSettings.fromJson(json['gridSettings'] as Map<String, dynamic>)
+            : const GridSettings(),
       );
 }

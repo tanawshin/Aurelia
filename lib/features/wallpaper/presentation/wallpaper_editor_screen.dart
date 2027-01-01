@@ -10,6 +10,7 @@ import 'package:marginalia/features/journal/data/journal_repository.dart';
 import 'package:marginalia/features/journal/data/note_customization_repository.dart';
 import 'package:marginalia/features/wallpaper/data/wallpaper_project_repository.dart';
 import 'package:marginalia/features/wallpaper/domain/composition_models.dart';
+import 'package:marginalia/features/wallpaper/domain/grid_alignment_engine.dart';
 import 'package:marginalia/features/wallpaper/domain/note_to_composition_converter.dart';
 import 'package:marginalia/features/wallpaper/domain/studio_controller.dart';
 import 'package:marginalia/features/wallpaper/domain/studio_presets.dart';
@@ -348,6 +349,17 @@ class _WallpaperEditorScreenState extends ConsumerState<WallpaperEditorScreen> {
                         icon: Icons.wallpaper_rounded,
                         label: 'Background',
                         onTap: () => _showBackgroundSheet(c),
+                      ),
+                      _ToolButton(
+                        icon: Icons.grid_4x4_rounded,
+                        label: 'Grid',
+                        active: c.gridSettings.visible,
+                        onTap: () => _showGridSheet(c),
+                      ),
+                      _ToolButton(
+                        icon: Icons.align_horizontal_center_rounded,
+                        label: 'Align',
+                        onTap: () => _showAlignSheet(c),
                       ),
                       _ToolButton(
                         icon: Icons.aspect_ratio_rounded,
@@ -743,6 +755,131 @@ class _WallpaperEditorScreenState extends ConsumerState<WallpaperEditorScreen> {
                       ),
                     ),
                   ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showGridSheet(StudioController c) {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => ListenableBuilder(
+        listenable: c,
+        builder: (_, _) {
+          final g = c.gridSettings;
+          return SafeArea(
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.all(16),
+              children: [
+                Text('Grid & Magnetic Snapping',
+                    style: Theme.of(context).textTheme.titleMedium),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Show Grid Overlay'),
+                  subtitle: const Text('Editor only — never exported'),
+                  value: g.visible,
+                  onChanged: (v) => c.updateGridSettings(g.copyWith(visible: v)),
+                ),
+                Wrap(
+                  spacing: 6,
+                  children: GridType.values.map((t) {
+                    return ChoiceChip(
+                      label: Text(t.label),
+                      selected: g.gridType == t,
+                      onSelected: (_) =>
+                          c.updateGridSettings(g.copyWith(gridType: t, visible: true)),
+                    );
+                  }).toList(),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Centre Lines'),
+                  value: g.showCenterLines,
+                  onChanged: (v) =>
+                      c.updateGridSettings(g.copyWith(showCenterLines: v)),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Margin Guides'),
+                  value: g.showMarginGuides,
+                  onChanged: (v) =>
+                      c.updateGridSettings(g.copyWith(showMarginGuides: v)),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Safe-Area Guides (Lock/Home)'),
+                  value: g.showSafeAreaGuides,
+                  onChanged: (v) =>
+                      c.updateGridSettings(g.copyWith(showSafeAreaGuides: v)),
+                ),
+                const Divider(),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Snap to Centre'),
+                  value: g.snapToCenter,
+                  onChanged: (v) =>
+                      c.updateGridSettings(g.copyWith(snapToCenter: v)),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Snap to Elements & Equal Spacing'),
+                  value: g.snapToElements,
+                  onChanged: (v) =>
+                      c.updateGridSettings(g.copyWith(snapToElements: v)),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Snap to Grid'),
+                  value: g.snapToGrid,
+                  onChanged: (v) =>
+                      c.updateGridSettings(g.copyWith(snapToGrid: v)),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Snap to Canvas Edges'),
+                  value: g.snapToCanvas,
+                  onChanged: (v) =>
+                      c.updateGridSettings(g.copyWith(snapToCanvas: v)),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  void _showAlignSheet(StudioController c) {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Precision Alignment',
+                  style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ActionChip(label: const Text('Align Left'), onPressed: () { c.alignLeft(); Navigator.pop(ctx); }),
+                  ActionChip(label: const Text('Centre H'), onPressed: () { c.alignCenterH(); Navigator.pop(ctx); }),
+                  ActionChip(label: const Text('Align Right'), onPressed: () { c.alignRight(); Navigator.pop(ctx); }),
+                  ActionChip(label: const Text('Align Top'), onPressed: () { c.alignTop(); Navigator.pop(ctx); }),
+                  ActionChip(label: const Text('Middle V'), onPressed: () { c.alignMiddleV(); Navigator.pop(ctx); }),
+                  ActionChip(label: const Text('Align Bottom'), onPressed: () { c.alignBottom(); Navigator.pop(ctx); }),
+                  ActionChip(label: const Text('Distribute V'), onPressed: () { c.distributeVertically(); Navigator.pop(ctx); }),
+                  ActionChip(label: const Text('Distribute H'), onPressed: () { c.distributeHorizontally(); Navigator.pop(ctx); }),
+                  ActionChip(label: const Text('Reset Position'), onPressed: () { c.resetSelectedPosition(); Navigator.pop(ctx); }),
                 ],
               ),
             ],

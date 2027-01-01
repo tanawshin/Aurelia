@@ -2,11 +2,13 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 import 'package:marginalia/features/wallpaper/domain/composition_models.dart';
+import 'package:marginalia/features/wallpaper/domain/grid_alignment_engine.dart';
 import 'package:uuid/uuid.dart';
 
 /// Interactive state controller for the Aurelia Wallpaper & Visual Composition Studio.
-/// Provides undo/redo history, snapping alignment guides, safe-area warnings,
-/// element layering, locking, duplication, and freehand drawing.
+/// Provides undo/redo history, Instagram-inspired grid & dynamic alignment guides,
+/// magnetic snapping, multi-selection, precision align/distribute, locking,
+/// layering, duplication, and freehand drawing.
 class StudioController extends ChangeNotifier {
   StudioController(WallpaperComposition initial) : _current = initial;
 
@@ -15,6 +17,8 @@ class StudioController extends ChangeNotifier {
 
   WallpaperComposition _current;
   WallpaperComposition get composition => _current;
+
+  GridSettings get gridSettings => _current.gridSettings;
 
   final List<WallpaperComposition> _undoStack = [];
   final List<WallpaperComposition> _redoStack = [];
@@ -28,14 +32,18 @@ class StudioController extends ChangeNotifier {
   String? _selectedElementId;
   String? get selectedElementId => _selectedElementId;
 
+  final Set<String> _multiSelectedIds = {};
+  Set<String> get selectedElementIds => _multiSelectedIds.isNotEmpty
+      ? Set.unmodifiable(_multiSelectedIds)
+      : (_selectedElementId != null ? {_selectedElementId!} : const {});
+
   CanvasElement? get selectedElement => _selectedElementId == null
       ? null
       : _current.elements.where((e) => e.id == _selectedElementId).firstOrNull;
 
-  bool snappingEnabled = true;
-  bool showSafeAreaGuides = false;
-  bool showVerticalCenterGuide = false;
-  bool showHorizontalCenterGuide = false;
+  bool get showSafeAreaGuides => _current.gridSettings.showSafeAreaGuides;
+
+  List<AlignmentGuideLine> activeGuides = const [];
 
   // Drawing mode state
   bool isDrawingMode = false;
@@ -59,19 +67,35 @@ class StudioController extends ChangeNotifier {
   }
 
   void selectElement(String? id) {
+    _multiSelectedIds.clear();
     if (_selectedElementId == id) return;
     _selectedElementId = id;
     notifyListeners();
   }
 
-  void toggleSnapping() {
-    snappingEnabled = !snappingEnabled;
+  void toggleMultiSelect(String id) {
+    if (_multiSelectedIds.isEmpty && _selectedElementId != null) {
+      _multiSelectedIds.add(_selectedElementId!);
+    }
+    if (_multiSelectedIds.contains(id)) {
+      _multiSelectedIds.remove(id);
+    } else {
+      _multiSelectedIds.add(id);
+    }
+    _selectedElementId = _multiSelectedIds.isNotEmpty ? _multiSelectedIds.last : null;
+    notifyListeners();
+  }
+
+  void updateGridSettings(GridSettings settings) {
+    _current = _current.copyWith(gridSettings: settings);
+    _hasUnsavedChanges = true;
     notifyListeners();
   }
 
   void toggleSafeAreaGuides() {
-    showSafeAreaGuides = !showSafeAreaGuides;
-    notifyListeners();
+    updateGridSettings(
+      gridSettings.copyWith(showSafeAreaGuides: !gridSettings.showSafeAreaGuides),
+    );
   }
 
   void setDrawingMode(bool enabled) {
@@ -242,7 +266,7 @@ class StudioController extends ChangeNotifier {
     }
   }
 
-  /// Live drag/scale/rotate with optional center-snapping & visual alignment guides.
+  /// Live drag/scale/rotate with magnetic snapping & dynamic alignment guides.
   void transformElementLive({
     required String id,
     required double x,
@@ -253,29 +277,20 @@ class StudioController extends ChangeNotifier {
     final el = _current.elements.where((e) => e.id == id).firstOrNull;
     if (el == null || el.locked) return;
 
-    double nx = x.clamp(0.05, 0.95);
-    double ny = y.clamp(0.05, 0.95);
-    bool snapV = false;
-    bool snapH = false;
+    final snap = GridAlignmentEngine.computeSnap(
+      moving: el,
+      rawX: x,
+      rawY: y,
+      allElements: _current.elements,
+      settings: gridSettings,
+    );
 
-    if (snappingEnabled) {
-      if ((nx - 0.5).abs() < 0.025) {
-        nx = 0.5;
-        snapV = true;
-      }
-      if ((ny - 0.5).abs() < 0.025) {
-        ny = 0.5;
-        snapH = true;
-      }
-    }
-
-    showVerticalCenterGuide = snapV;
-    showHorizontalCenterGuide = snapH;
+    activeGuides = snap.guides;
 
     updateElement(
       el.copyWith(
-        x: nx,
-        y: ny,
+        x: snap.x,
+        y: snap.y,
         scale: scale.clamp(0.35, 3.5),
         rotation: rotation,
       ),
@@ -284,12 +299,74 @@ class StudioController extends ChangeNotifier {
   }
 
   void endTransformGesture(WallpaperComposition beforeGesture) {
-    showVerticalCenterGuide = false;
-    showHorizontalCenterGuide = false;
+    activeGuides = const [];
     _undoStack.add(beforeGesture);
     if (_undoStack.length > _maxHistory) _undoStack.removeAt(0);
     _redoStack.clear();
     notifyListeners();
+  }
+
+  // --- Precision Alignment & Distribution ---
+
+  void alignSelected({double? x, double? y}) {
+    final ids = selectedElementIds;
+    if (ids.isEmpty) return;
+    final updated = _current.elements.map((e) {
+      if (!ids.contains(e.id) || e.locked) return e;
+      return e.copyWith(x: x ?? e.x, y: y ?? e.y);
+    }).toList();
+    _commit(_current.copyWith(elements: updated));
+  }
+
+  void alignLeft() => alignSelected(x: 0.14);
+  void alignCenterH() => alignSelected(x: 0.5);
+  void alignRight() => alignSelected(x: 0.86);
+  void alignTop() => alignSelected(y: 0.18);
+  void alignMiddleV() => alignSelected(y: 0.5);
+  void alignBottom() => alignSelected(y: 0.82);
+
+  void distributeVertically() {
+    final targets = _current.elements
+        .where((e) => selectedElementIds.length >= 3
+            ? selectedElementIds.contains(e.id)
+            : true)
+        .where((e) => !e.locked)
+        .toList();
+    if (targets.length < 3) return;
+    targets.sort((a, b) => a.y.compareTo(b.y));
+    final firstY = targets.first.y;
+    final lastY = targets.last.y;
+    final step = (lastY - firstY) / (targets.length - 1);
+    final newYMap = <String, double>{};
+    for (var i = 0; i < targets.length; i++) {
+      newYMap[targets[i].id] = firstY + step * i;
+    }
+    final updated = _current.elements
+        .map((e) => newYMap.containsKey(e.id) ? e.copyWith(y: newYMap[e.id]!) : e)
+        .toList();
+    _commit(_current.copyWith(elements: updated));
+  }
+
+  void distributeHorizontally() {
+    final targets = _current.elements
+        .where((e) => selectedElementIds.length >= 3
+            ? selectedElementIds.contains(e.id)
+            : true)
+        .where((e) => !e.locked)
+        .toList();
+    if (targets.length < 3) return;
+    targets.sort((a, b) => a.x.compareTo(b.x));
+    final firstX = targets.first.x;
+    final lastX = targets.last.x;
+    final step = (lastX - firstX) / (targets.length - 1);
+    final newXMap = <String, double>{};
+    for (var i = 0; i < targets.length; i++) {
+      newXMap[targets[i].id] = firstX + step * i;
+    }
+    final updated = _current.elements
+        .map((e) => newXMap.containsKey(e.id) ? e.copyWith(x: newXMap[e.id]!) : e)
+        .toList();
+    _commit(_current.copyWith(elements: updated));
   }
 
   void duplicateSelected() {

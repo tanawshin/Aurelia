@@ -13,6 +13,7 @@ import 'package:marginalia/features/scanner/presentation/scanner_screen.dart';
 import 'package:marginalia/features/settings/presentation/settings_screen.dart';
 import 'package:marginalia/features/settings/presentation/theme_editor_screen.dart';
 import 'package:marginalia/features/wallpaper/domain/composition_models.dart';
+import 'package:marginalia/features/wallpaper/presentation/note_conversion_mode_screen.dart';
 import 'package:marginalia/features/wallpaper/presentation/wallpaper_editor_screen.dart';
 import 'package:marginalia/features/wallpaper/presentation/wallpaper_studio_hub_screen.dart';
 
@@ -78,7 +79,7 @@ final appRouter = GoRouter(
     GoRoute(
       path: '/note/:id/wallpaper',
       builder: (_, state) =>
-          WallpaperEditorScreen(noteId: state.pathParameters['id']!),
+          NoteConversionModeScreen(noteId: state.pathParameters['id']!),
     ),
     GoRoute(
       path: '/wallpaper-studio',

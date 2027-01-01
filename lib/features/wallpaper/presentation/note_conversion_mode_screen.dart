@@ -1,0 +1,277 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:marginalia/core/database/app_database.dart';
+import 'package:marginalia/core/theme/botanical_decorations.dart';
+import 'package:marginalia/core/theme/theme_provider.dart';
+import 'package:marginalia/features/journal/data/journal_repository.dart';
+import 'package:marginalia/features/journal/data/note_customization_repository.dart';
+import 'package:marginalia/features/wallpaper/domain/composition_models.dart';
+import 'package:marginalia/features/wallpaper/domain/note_to_composition_converter.dart';
+
+/// Lets the user choose how an existing Aurelia note is converted into a wallpaper:
+/// 1. Preserve Note Appearance
+/// 2. Customise as Wallpaper
+/// 3. Keep Original Note Layout (with Scale/Crop/Section options for long notes)
+class NoteConversionModeScreen extends ConsumerStatefulWidget {
+  const NoteConversionModeScreen({super.key, required this.noteId});
+
+  final String noteId;
+
+  @override
+  ConsumerState<NoteConversionModeScreen> createState() =>
+      _NoteConversionModeScreenState();
+}
+
+class _NoteConversionModeScreenState extends ConsumerState<NoteConversionModeScreen> {
+  Note? _note;
+  NoteAppearance? _appearance;
+  NoteTypography? _typography;
+  bool _loading = true;
+
+  LayoutFitMode _fitMode = LayoutFitMode.scaleToFit;
+  int _sectionIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final note = await ref.read(journalRepositoryProvider).getNoteById(widget.noteId);
+    final app = await ref
+        .read(noteCustomizationRepositoryProvider)
+        .getAppearance(widget.noteId);
+    final typo = await ref
+        .read(noteCustomizationRepositoryProvider)
+        .getTypography(widget.noteId);
+    if (mounted) {
+      setState(() {
+        _note = note;
+        _appearance = app;
+        _typography = typo;
+        _loading = false;
+      });
+    }
+  }
+
+  void _openMode(NoteConversionMode mode) {
+    final note = _note;
+    if (note == null) return;
+    final comp = NoteToCompositionConverter.convert(
+      note: note,
+      appearance: _appearance,
+      typography: _typography,
+      mode: mode,
+      fitMode: _fitMode,
+      sectionIndex: _sectionIndex,
+    );
+    context.push('/wallpaper-studio/editor', extra: comp);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = ref.watch(themeProvider).activeTheme;
+
+    if (_loading) {
+      return Scaffold(
+        backgroundColor: theme.primaryBg,
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    final note = _note;
+    if (note == null) {
+      return Scaffold(
+        backgroundColor: theme.primaryBg,
+        appBar: AppBar(title: const Text('Create Wallpaper')),
+        body: const Center(child: Text('Note not found.')),
+      );
+    }
+
+    final isLong = NoteToCompositionConverter.isLongNote(note);
+    final sections = NoteToCompositionConverter.splitIntoSections(note.content);
+
+    return Scaffold(
+      backgroundColor: theme.primaryBg,
+      appBar: AppBar(title: const Text('Create Wallpaper')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+        children: [
+          Text(
+            'How would you like to convert this note?',
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Your original note is never modified. Each mode creates a separate editable wallpaper project.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 16),
+
+          _ModeCard(
+            theme: theme,
+            icon: Icons.auto_stories_outlined,
+            title: 'Preserve Note Appearance',
+            description: 'Keep the original look of your note.',
+            detail:
+                'Retains your background image, paper colour, fonts, text colours, and spacing—without any app toolbars.',
+            onTap: () => _openMode(NoteConversionMode.preserveAppearance),
+          ),
+          const SizedBox(height: 12),
+
+          _ModeCard(
+            theme: theme,
+            icon: Icons.auto_awesome_mosaic_outlined,
+            title: 'Customise as Wallpaper',
+            description: 'Turn your note into a creative composition.',
+            detail:
+                'Splits title, date, quotations, and paragraphs into independently movable layers with full Story tools.',
+            onTap: () => _openMode(NoteConversionMode.customise),
+          ),
+          const SizedBox(height: 12),
+
+          PaperCard(
+            theme: theme,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                InkWell(
+                  onTap: () => _openMode(NoteConversionMode.keepLayout),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      CircleAvatar(
+                        backgroundColor: theme.highlightColor,
+                        child: Icon(Icons.view_quilt_outlined,
+                            color: theme.primaryAccent),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Keep Original Note Layout',
+                                style: Theme.of(context).textTheme.titleMedium),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Preserve the original page arrangement and proportions.',
+                              style: Theme.of(context).textTheme.bodyMedium,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right_rounded),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: LayoutFitMode.values.map((m) {
+                    return ChoiceChip(
+                      label: Text(m.label),
+                      selected: _fitMode == m,
+                      onSelected: (_) => setState(() => _fitMode = m),
+                    );
+                  }).toList(),
+                ),
+                if (isLong) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: theme.highlightColor.withValues(alpha: 0.6),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'This note is longer than a single wallpaper screen (${sections.length} sections). Choose Scale to Fit or pick a section below:',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        if (_fitMode == LayoutFitMode.section) ...[
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 6,
+                            children: List.generate(sections.length, (i) {
+                              return ChoiceChip(
+                                label: Text('Section ${i + 1}'),
+                                selected: _sectionIndex == i,
+                                onSelected: (_) => setState(() => _sectionIndex = i),
+                              );
+                            }),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton.tonal(
+                    onPressed: () => _openMode(NoteConversionMode.keepLayout),
+                    child: const Text('Open with Original Layout'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ModeCard extends StatelessWidget {
+  const _ModeCard({
+    required this.theme,
+    required this.icon,
+    required this.title,
+    required this.description,
+    required this.detail,
+    required this.onTap,
+  });
+
+  final dynamic theme;
+  final IconData icon;
+  final String title;
+  final String description;
+  final String detail;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return PaperCard(
+      theme: theme,
+      onTap: onTap,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          CircleAvatar(
+            backgroundColor: theme.highlightColor,
+            child: Icon(icon, color: theme.primaryAccent),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 2),
+                Text(description, style: Theme.of(context).textTheme.bodyMedium),
+                const SizedBox(height: 4),
+                Text(detail, style: Theme.of(context).textTheme.bodySmall),
+              ],
+            ),
+          ),
+          const Icon(Icons.chevron_right_rounded),
+        ],
+      ),
+    );
+  }
+}
