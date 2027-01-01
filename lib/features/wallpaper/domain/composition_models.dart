@@ -26,7 +26,7 @@ enum LayoutFitMode {
   final String label;
 }
 
-enum ElementKind { text, image, sticker, shape }
+enum ElementKind { text, image, sticker, shape, notePage }
 
 enum TextBgStyle { none, solid, rounded, highlight }
 
@@ -46,8 +46,14 @@ class CompositionBackground {
     this.contrast = 1.0,
     this.saturation = 1.0,
     this.blur = 0.0,
+    this.scale = 1.0,
+    this.offsetX = 0.0,
+    this.offsetY = 0.0,
+    this.alignment = 'center',
     this.overlayColorValue = 0xFF000000,
     this.overlayOpacity = 0.0,
+    this.themeBgImagePath,
+    this.themeBgOpacity = 0.0,
   });
 
   final BackgroundKind kind;
@@ -61,8 +67,14 @@ class CompositionBackground {
   final double contrast;
   final double saturation;
   final double blur;
+  final double scale;
+  final double offsetX;
+  final double offsetY;
+  final String alignment;
   final int overlayColorValue;
   final double overlayOpacity;
+  final String? themeBgImagePath;
+  final double themeBgOpacity;
 
   CompositionBackground copyWith({
     BackgroundKind? kind,
@@ -76,8 +88,15 @@ class CompositionBackground {
     double? contrast,
     double? saturation,
     double? blur,
+    double? scale,
+    double? offsetX,
+    double? offsetY,
+    String? alignment,
     int? overlayColorValue,
     double? overlayOpacity,
+    String? themeBgImagePath,
+    bool clearThemeBg = false,
+    double? themeBgOpacity,
   }) {
     return CompositionBackground(
       kind: kind ?? this.kind,
@@ -90,8 +109,15 @@ class CompositionBackground {
       contrast: contrast ?? this.contrast,
       saturation: saturation ?? this.saturation,
       blur: blur ?? this.blur,
+      scale: scale ?? this.scale,
+      offsetX: offsetX ?? this.offsetX,
+      offsetY: offsetY ?? this.offsetY,
+      alignment: alignment ?? this.alignment,
       overlayColorValue: overlayColorValue ?? this.overlayColorValue,
       overlayOpacity: overlayOpacity ?? this.overlayOpacity,
+      themeBgImagePath:
+          clearThemeBg ? null : (themeBgImagePath ?? this.themeBgImagePath),
+      themeBgOpacity: themeBgOpacity ?? this.themeBgOpacity,
     );
   }
 
@@ -106,8 +132,14 @@ class CompositionBackground {
         'contrast': contrast,
         'saturation': saturation,
         'blur': blur,
+        'scale': scale,
+        'offsetX': offsetX,
+        'offsetY': offsetY,
+        'alignment': alignment,
         'overlayColorValue': overlayColorValue,
         'overlayOpacity': overlayOpacity,
+        'themeBgImagePath': themeBgImagePath,
+        'themeBgOpacity': themeBgOpacity,
       };
 
   factory CompositionBackground.fromJson(Map<String, dynamic> json) {
@@ -128,10 +160,262 @@ class CompositionBackground {
       contrast: (json['contrast'] as num?)?.toDouble() ?? 1.0,
       saturation: (json['saturation'] as num?)?.toDouble() ?? 1.0,
       blur: (json['blur'] as num?)?.toDouble() ?? 0.0,
+      scale: (json['scale'] as num?)?.toDouble() ?? 1.0,
+      offsetX: (json['offsetX'] as num?)?.toDouble() ?? 0.0,
+      offsetY: (json['offsetY'] as num?)?.toDouble() ?? 0.0,
+      alignment: (json['alignment'] as String?) ?? 'center',
       overlayColorValue: (json['overlayColorValue'] as int?) ?? 0xFF000000,
       overlayOpacity: (json['overlayOpacity'] as num?)?.toDouble() ?? 0.0,
+      themeBgImagePath: json['themeBgImagePath'] as String?,
+      themeBgOpacity: (json['themeBgOpacity'] as num?)?.toDouble() ?? 0.0,
     );
   }
+}
+
+/// Complete original note visual metadata used by [ElementKind.notePage] so
+/// Mode A (Preserve Note Appearance) and Mode C (Keep Original Note Layout)
+/// reproduce the actual note appearance without app chrome.
+class NotePageElementData {
+  const NotePageElementData({
+    this.title = '',
+    this.createdAtLabel = '',
+    this.showCreatedDate = true,
+    this.body = '',
+    this.titleFontId = 'libre_baskerville',
+    this.titleFontSize = 24.0,
+    this.coverImagePath,
+    this.attachmentImagePaths = const [],
+    this.annotations = const [],
+    this.secondaryTextColorValue = 0xFF817D70,
+    this.cardBgColorValue = 0xFFFFFDF6,
+    this.borderColorValue = 0xFFDDD8C9,
+    this.accentColorValue = 0xFF829477,
+    this.mutedPinkColorValue = 0xFFD9A6A0,
+    this.placementMode = 'full_note',
+    this.journalPageBgImagePath,
+    this.journalPageBgFit = 'cover',
+    this.journalPageBgOpacity = 0.35,
+    this.journalPageBgBrightness = 0.0,
+    this.journalPageBgBlur = 0.0,
+    this.journalPageBgSaturation = 1.0,
+    this.journalPageBgScale = 1.0,
+    this.journalPageBgOffsetX = 0.0,
+    this.journalPageBgOffsetY = 0.0,
+    this.journalPageBgAlignment = 'center',
+    this.journalPageOverlayColor,
+    this.journalPageOverlayOpacity = 0.0,
+    this.textSurfaceOpacity = 0.0,
+    this.paddingH = 20.0,
+    this.paddingV = 16.0,
+    this.cropTopFraction = 0.0,
+    this.cropHeightFraction = 1.0,
+  });
+
+  final String title;
+  final String createdAtLabel;
+  final bool showCreatedDate;
+  final String body;
+  final String titleFontId;
+  final double titleFontSize;
+  final String? coverImagePath;
+  final List<String> attachmentImagePaths;
+  /// Each entry holds `{'quote': ..., 'comment': ...}`.
+  final List<Map<String, String>> annotations;
+  final int secondaryTextColorValue;
+  final int cardBgColorValue;
+  final int borderColorValue;
+  final int accentColorValue;
+  final int mutedPinkColorValue;
+  /// full_note | journal_page
+  final String placementMode;
+  final String? journalPageBgImagePath;
+  final String journalPageBgFit;
+  final double journalPageBgOpacity;
+  final double journalPageBgBrightness;
+  final double journalPageBgBlur;
+  final double journalPageBgSaturation;
+  final double journalPageBgScale;
+  final double journalPageBgOffsetX;
+  final double journalPageBgOffsetY;
+  final String journalPageBgAlignment;
+  final int? journalPageOverlayColor;
+  final double journalPageOverlayOpacity;
+  final double textSurfaceOpacity;
+  final double paddingH;
+  final double paddingV;
+  final double cropTopFraction;
+  final double cropHeightFraction;
+
+  NotePageElementData copyWith({
+    String? title,
+    String? createdAtLabel,
+    bool? showCreatedDate,
+    String? body,
+    String? titleFontId,
+    double? titleFontSize,
+    String? coverImagePath,
+    List<String>? attachmentImagePaths,
+    List<Map<String, String>>? annotations,
+    int? secondaryTextColorValue,
+    int? cardBgColorValue,
+    int? borderColorValue,
+    int? accentColorValue,
+    int? mutedPinkColorValue,
+    String? placementMode,
+    String? journalPageBgImagePath,
+    String? journalPageBgFit,
+    double? journalPageBgOpacity,
+    double? journalPageBgBrightness,
+    double? journalPageBgBlur,
+    double? journalPageBgSaturation,
+    double? journalPageBgScale,
+    double? journalPageBgOffsetX,
+    double? journalPageBgOffsetY,
+    String? journalPageBgAlignment,
+    int? journalPageOverlayColor,
+    double? journalPageOverlayOpacity,
+    double? textSurfaceOpacity,
+    double? paddingH,
+    double? paddingV,
+    double? cropTopFraction,
+    double? cropHeightFraction,
+  }) {
+    return NotePageElementData(
+      title: title ?? this.title,
+      createdAtLabel: createdAtLabel ?? this.createdAtLabel,
+      showCreatedDate: showCreatedDate ?? this.showCreatedDate,
+      body: body ?? this.body,
+      titleFontId: titleFontId ?? this.titleFontId,
+      titleFontSize: titleFontSize ?? this.titleFontSize,
+      coverImagePath: coverImagePath ?? this.coverImagePath,
+      attachmentImagePaths: attachmentImagePaths ?? this.attachmentImagePaths,
+      annotations: annotations ?? this.annotations,
+      secondaryTextColorValue:
+          secondaryTextColorValue ?? this.secondaryTextColorValue,
+      cardBgColorValue: cardBgColorValue ?? this.cardBgColorValue,
+      borderColorValue: borderColorValue ?? this.borderColorValue,
+      accentColorValue: accentColorValue ?? this.accentColorValue,
+      mutedPinkColorValue: mutedPinkColorValue ?? this.mutedPinkColorValue,
+      placementMode: placementMode ?? this.placementMode,
+      journalPageBgImagePath:
+          journalPageBgImagePath ?? this.journalPageBgImagePath,
+      journalPageBgFit: journalPageBgFit ?? this.journalPageBgFit,
+      journalPageBgOpacity: journalPageBgOpacity ?? this.journalPageBgOpacity,
+      journalPageBgBrightness:
+          journalPageBgBrightness ?? this.journalPageBgBrightness,
+      journalPageBgBlur: journalPageBgBlur ?? this.journalPageBgBlur,
+      journalPageBgSaturation:
+          journalPageBgSaturation ?? this.journalPageBgSaturation,
+      journalPageBgScale: journalPageBgScale ?? this.journalPageBgScale,
+      journalPageBgOffsetX: journalPageBgOffsetX ?? this.journalPageBgOffsetX,
+      journalPageBgOffsetY: journalPageBgOffsetY ?? this.journalPageBgOffsetY,
+      journalPageBgAlignment:
+          journalPageBgAlignment ?? this.journalPageBgAlignment,
+      journalPageOverlayColor:
+          journalPageOverlayColor ?? this.journalPageOverlayColor,
+      journalPageOverlayOpacity:
+          journalPageOverlayOpacity ?? this.journalPageOverlayOpacity,
+      textSurfaceOpacity: textSurfaceOpacity ?? this.textSurfaceOpacity,
+      paddingH: paddingH ?? this.paddingH,
+      paddingV: paddingV ?? this.paddingV,
+      cropTopFraction: (cropTopFraction ?? this.cropTopFraction).clamp(0.0, 1.0),
+      cropHeightFraction:
+          (cropHeightFraction ?? this.cropHeightFraction).clamp(0.2, 1.0),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'title': title,
+        'createdAtLabel': createdAtLabel,
+        'showCreatedDate': showCreatedDate,
+        'body': body,
+        'titleFontId': titleFontId,
+        'titleFontSize': titleFontSize,
+        'coverImagePath': coverImagePath,
+        'attachmentImagePaths': attachmentImagePaths,
+        'annotations': annotations,
+        'secondaryTextColorValue': secondaryTextColorValue,
+        'cardBgColorValue': cardBgColorValue,
+        'borderColorValue': borderColorValue,
+        'accentColorValue': accentColorValue,
+        'mutedPinkColorValue': mutedPinkColorValue,
+        'placementMode': placementMode,
+        'journalPageBgImagePath': journalPageBgImagePath,
+        'journalPageBgFit': journalPageBgFit,
+        'journalPageBgOpacity': journalPageBgOpacity,
+        'journalPageBgBrightness': journalPageBgBrightness,
+        'journalPageBgBlur': journalPageBgBlur,
+        'journalPageBgSaturation': journalPageBgSaturation,
+        'journalPageBgScale': journalPageBgScale,
+        'journalPageBgOffsetX': journalPageBgOffsetX,
+        'journalPageBgOffsetY': journalPageBgOffsetY,
+        'journalPageBgAlignment': journalPageBgAlignment,
+        'journalPageOverlayColor': journalPageOverlayColor,
+        'journalPageOverlayOpacity': journalPageOverlayOpacity,
+        'textSurfaceOpacity': textSurfaceOpacity,
+        'paddingH': paddingH,
+        'paddingV': paddingV,
+        'cropTopFraction': cropTopFraction,
+        'cropHeightFraction': cropHeightFraction,
+      };
+
+  factory NotePageElementData.fromJson(Map<String, dynamic> json) =>
+      NotePageElementData(
+        title: (json['title'] as String?) ?? '',
+        createdAtLabel: (json['createdAtLabel'] as String?) ?? '',
+        showCreatedDate: (json['showCreatedDate'] as bool?) ?? true,
+        body: (json['body'] as String?) ?? '',
+        titleFontId: (json['titleFontId'] as String?) ?? 'libre_baskerville',
+        titleFontSize: (json['titleFontSize'] as num?)?.toDouble() ?? 24.0,
+        coverImagePath: json['coverImagePath'] as String?,
+        attachmentImagePaths: (json['attachmentImagePaths'] as List?)
+                ?.map((e) => e.toString())
+                .toList() ??
+            const [],
+        annotations: (json['annotations'] as List?)
+                ?.map((e) => (e as Map).map(
+                      (k, v) => MapEntry(k.toString(), v?.toString() ?? ''),
+                    ))
+                .toList() ??
+            const [],
+        secondaryTextColorValue:
+            (json['secondaryTextColorValue'] as int?) ?? 0xFF817D70,
+        cardBgColorValue: (json['cardBgColorValue'] as int?) ?? 0xFFFFFDF6,
+        borderColorValue: (json['borderColorValue'] as int?) ?? 0xFFDDD8C9,
+        accentColorValue: (json['accentColorValue'] as int?) ?? 0xFF829477,
+        mutedPinkColorValue:
+            (json['mutedPinkColorValue'] as int?) ?? 0xFFD9A6A0,
+        placementMode: (json['placementMode'] as String?) ?? 'full_note',
+        journalPageBgImagePath: json['journalPageBgImagePath'] as String?,
+        journalPageBgFit: (json['journalPageBgFit'] as String?) ?? 'cover',
+        journalPageBgOpacity:
+            (json['journalPageBgOpacity'] as num?)?.toDouble() ?? 0.35,
+        journalPageBgBrightness:
+            (json['journalPageBgBrightness'] as num?)?.toDouble() ?? 0.0,
+        journalPageBgBlur:
+            (json['journalPageBgBlur'] as num?)?.toDouble() ?? 0.0,
+        journalPageBgSaturation:
+            (json['journalPageBgSaturation'] as num?)?.toDouble() ?? 1.0,
+        journalPageBgScale:
+            (json['journalPageBgScale'] as num?)?.toDouble() ?? 1.0,
+        journalPageBgOffsetX:
+            (json['journalPageBgOffsetX'] as num?)?.toDouble() ?? 0.0,
+        journalPageBgOffsetY:
+            (json['journalPageBgOffsetY'] as num?)?.toDouble() ?? 0.0,
+        journalPageBgAlignment:
+            (json['journalPageBgAlignment'] as String?) ?? 'center',
+        journalPageOverlayColor: json['journalPageOverlayColor'] as int?,
+        journalPageOverlayOpacity:
+            (json['journalPageOverlayOpacity'] as num?)?.toDouble() ?? 0.0,
+        textSurfaceOpacity:
+            (json['textSurfaceOpacity'] as num?)?.toDouble() ?? 0.0,
+        paddingH: (json['paddingH'] as num?)?.toDouble() ?? 20.0,
+        paddingV: (json['paddingV'] as num?)?.toDouble() ?? 16.0,
+        cropTopFraction:
+            (json['cropTopFraction'] as num?)?.toDouble() ?? 0.0,
+        cropHeightFraction:
+            (json['cropHeightFraction'] as num?)?.toDouble() ?? 1.0,
+      );
 }
 
 class CollageSlot {
@@ -267,6 +551,8 @@ class CanvasElement {
     this.fontSize = 20.0,
     this.fontWeight = 400,
     this.italic = false,
+    this.underline = false,
+    this.parseRichText = false,
     this.colorValue = 0xFF403E34,
     this.textAlign = 'center',
     this.letterSpacing = 0.0,
@@ -286,6 +572,10 @@ class CanvasElement {
     this.shapeKind = ShapeKind.roundedRect,
     this.borderColorValue = 0xFF829477,
     this.borderWidth = 2.0,
+    // Grouping
+    this.groupId,
+    // Full original note page data (Mode A & Mode C)
+    this.notePageData,
   });
 
   final String id;
@@ -306,6 +596,8 @@ class CanvasElement {
   final double fontSize;
   final int fontWeight;
   final bool italic;
+  final bool underline;
+  final bool parseRichText;
   final int colorValue;
   /// left | center | right
   final String textAlign;
@@ -330,11 +622,18 @@ class CanvasElement {
   final int borderColorValue;
   final double borderWidth;
 
+  // Grouping
+  final String? groupId;
+
+  // Note Page
+  final NotePageElementData? notePageData;
+
   CanvasElement duplicate() => copyWith(
         id: _uuid.v4(),
         x: (x + 0.04).clamp(0.1, 0.9),
         y: (y + 0.04).clamp(0.1, 0.9),
         locked: false,
+        clearGroupId: true,
       );
 
   CanvasElement copyWith({
@@ -352,6 +651,8 @@ class CanvasElement {
     double? fontSize,
     int? fontWeight,
     bool? italic,
+    bool? underline,
+    bool? parseRichText,
     int? colorValue,
     String? textAlign,
     double? letterSpacing,
@@ -368,6 +669,9 @@ class CanvasElement {
     ShapeKind? shapeKind,
     int? borderColorValue,
     double? borderWidth,
+    String? groupId,
+    bool clearGroupId = false,
+    NotePageElementData? notePageData,
   }) {
     return CanvasElement(
       id: id ?? this.id,
@@ -385,6 +689,8 @@ class CanvasElement {
       fontSize: fontSize ?? this.fontSize,
       fontWeight: fontWeight ?? this.fontWeight,
       italic: italic ?? this.italic,
+      underline: underline ?? this.underline,
+      parseRichText: parseRichText ?? this.parseRichText,
       colorValue: colorValue ?? this.colorValue,
       textAlign: textAlign ?? this.textAlign,
       letterSpacing: letterSpacing ?? this.letterSpacing,
@@ -401,6 +707,8 @@ class CanvasElement {
       shapeKind: shapeKind ?? this.shapeKind,
       borderColorValue: borderColorValue ?? this.borderColorValue,
       borderWidth: borderWidth ?? this.borderWidth,
+      groupId: clearGroupId ? null : (groupId ?? this.groupId),
+      notePageData: notePageData ?? this.notePageData,
     );
   }
 
@@ -420,6 +728,8 @@ class CanvasElement {
         'fontSize': fontSize,
         'fontWeight': fontWeight,
         'italic': italic,
+        'underline': underline,
+        'parseRichText': parseRichText,
         'colorValue': colorValue,
         'textAlign': textAlign,
         'letterSpacing': letterSpacing,
@@ -436,6 +746,8 @@ class CanvasElement {
         'shapeKind': shapeKind.name,
         'borderColorValue': borderColorValue,
         'borderWidth': borderWidth,
+        'groupId': groupId,
+        'notePageData': notePageData?.toJson(),
       };
 
   factory CanvasElement.fromJson(Map<String, dynamic> json) => CanvasElement(
@@ -457,6 +769,8 @@ class CanvasElement {
         fontSize: (json['fontSize'] as num?)?.toDouble() ?? 20.0,
         fontWeight: (json['fontWeight'] as int?) ?? 400,
         italic: (json['italic'] as bool?) ?? false,
+        underline: (json['underline'] as bool?) ?? false,
+        parseRichText: (json['parseRichText'] as bool?) ?? false,
         colorValue: (json['colorValue'] as int?) ?? 0xFF403E34,
         textAlign: (json['textAlign'] as String?) ?? 'center',
         letterSpacing: (json['letterSpacing'] as num?)?.toDouble() ?? 0.0,
@@ -479,6 +793,12 @@ class CanvasElement {
         ),
         borderColorValue: (json['borderColorValue'] as int?) ?? 0xFF829477,
         borderWidth: (json['borderWidth'] as num?)?.toDouble() ?? 2.0,
+        groupId: json['groupId'] as String?,
+        notePageData: json['notePageData'] != null
+            ? NotePageElementData.fromJson(
+                json['notePageData'] as Map<String, dynamic>,
+              )
+            : null,
       );
 }
 
@@ -527,6 +847,8 @@ class WallpaperComposition {
     this.elements = const [],
     this.drawings = const [],
     this.gridSettings = const GridSettings(),
+    this.originalSnapshotJson,
+    this.outputResolution = '1080p',
   });
 
   final String id;
@@ -542,6 +864,9 @@ class WallpaperComposition {
   final List<CanvasElement> elements;
   final List<DrawingStroke> drawings;
   final GridSettings gridSettings;
+  final String? originalSnapshotJson;
+  /// 1080p | 1440p | device
+  final String outputResolution;
 
   double resolvedAspectRatio(Size deviceSize) {
     switch (aspectPreset) {
@@ -577,6 +902,8 @@ class WallpaperComposition {
     List<CanvasElement>? elements,
     List<DrawingStroke>? drawings,
     GridSettings? gridSettings,
+    String? originalSnapshotJson,
+    String? outputResolution,
   }) {
     return WallpaperComposition(
       id: id ?? this.id,
@@ -591,6 +918,8 @@ class WallpaperComposition {
       elements: elements ?? this.elements,
       drawings: drawings ?? this.drawings,
       gridSettings: gridSettings ?? this.gridSettings,
+      originalSnapshotJson: originalSnapshotJson ?? this.originalSnapshotJson,
+      outputResolution: outputResolution ?? this.outputResolution,
     );
   }
 
@@ -609,6 +938,8 @@ class WallpaperComposition {
         'elements': elements.map((e) => e.toJson()).toList(),
         'drawings': drawings.map((d) => d.toJson()).toList(),
         'gridSettings': gridSettings.toJson(),
+        'originalSnapshotJson': originalSnapshotJson,
+        'outputResolution': outputResolution,
       };
 
   factory WallpaperComposition.fromJsonString(String raw) =>
@@ -644,5 +975,7 @@ class WallpaperComposition {
         gridSettings: json['gridSettings'] != null
             ? GridSettings.fromJson(json['gridSettings'] as Map<String, dynamic>)
             : const GridSettings(),
+        originalSnapshotJson: json['originalSnapshotJson'] as String?,
+        outputResolution: (json['outputResolution'] as String?) ?? '1080p',
       );
 }

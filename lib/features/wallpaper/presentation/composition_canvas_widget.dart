@@ -6,18 +6,26 @@ import 'package:flutter/material.dart';
 import 'package:marginalia/core/fonts/aurelia_fonts.dart';
 import 'package:marginalia/features/wallpaper/domain/composition_models.dart';
 import 'package:marginalia/features/wallpaper/domain/grid_alignment_engine.dart';
+import 'package:marginalia/features/wallpaper/domain/note_rich_text_parser.dart';
 import 'package:marginalia/features/wallpaper/domain/studio_controller.dart';
 import 'package:marginalia/features/wallpaper/domain/studio_presets.dart';
+import 'package:marginalia/features/wallpaper/presentation/note_page_renderer.dart';
 
-/// Renders a [WallpaperComposition] cleanly.
+/// Shared resolution-independent canvas used identically by:
+/// 1. The interactive Wallpaper Studio Editor (`interactive: true`)
+/// 2. The live Phone Preview (`interactive: false`)
+/// 3. High-resolution PNG/JPEG Export (`interactive: false, highRes: true`)
 ///
-/// When [interactive] is `false` (used for Preview and High-Res Export),
-/// zero selection borders, handles, or guides are rendered.
+/// All elements are laid out inside the exact canonical coordinate space
+/// (`360 × (360 / aspectRatio)`) and scaled uniformly via [FittedBox], so line
+/// wraps, spacing, fonts, and positions never drift across screens or exports.
 class CompositionCanvasWidget extends StatelessWidget {
   const CompositionCanvasWidget({
     super.key,
     required this.composition,
     this.interactive = false,
+    this.highRes = false,
+    this.aspectRatio = 9 / 19.5,
     this.controller,
     this.onTapSlot,
     this.onDoubleTapText,
@@ -25,93 +33,134 @@ class CompositionCanvasWidget extends StatelessWidget {
 
   final WallpaperComposition composition;
   final bool interactive;
+  final bool highRes;
+  final double aspectRatio;
   final StudioController? controller;
   final ValueChanged<CollageSlot>? onTapSlot;
   final ValueChanged<CanvasElement>? onDoubleTapText;
 
   @override
   Widget build(BuildContext context) {
+    final refSize = canonicalCanvasSize(aspectRatio);
+
     return LayoutBuilder(
       builder: (context, constraints) {
-        final canvasSize = Size(constraints.maxWidth, constraints.maxHeight);
+        final renderedScale = constraints.maxWidth > 0 && refSize.width > 0
+            ? (math.min(
+                constraints.maxWidth / refSize.width,
+                constraints.maxHeight / refSize.height,
+              ))
+            : 1.0;
 
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: interactive ? () => controller?.selectElement(null) : null,
-          onPanStart: (interactive && (controller?.isDrawingMode ?? false))
-              ? (details) => controller!.startStroke(
-                    Offset(
-                      (details.localPosition.dx / canvasSize.width).clamp(0.0, 1.0),
-                      (details.localPosition.dy / canvasSize.height).clamp(0.0, 1.0),
-                    ),
-                  )
-              : null,
-          onPanUpdate: (interactive && (controller?.isDrawingMode ?? false))
-              ? (details) => controller!.appendStrokePoint(
-                    Offset(
-                      (details.localPosition.dx / canvasSize.width).clamp(0.0, 1.0),
-                      (details.localPosition.dy / canvasSize.height).clamp(0.0, 1.0),
-                    ),
-                  )
-              : null,
-          onPanEnd: (interactive && (controller?.isDrawingMode ?? false))
-              ? (_) => controller!.endStroke()
-              : null,
-          child: ClipRect(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                // 1. Background Layer
-                _BackgroundRenderer(bg: composition.background),
-
-                // 2. Collage Layout Slots (if any)
-                if (composition.layout != null)
-                  _CollageLayoutRenderer(
-                    layout: composition.layout!,
-                    canvasSize: canvasSize,
-                    interactive: interactive && !(controller?.isDrawingMode ?? false),
-                    onTapSlot: onTapSlot,
-                  ),
-
-                // 3. Freehand Drawing Layer
-                CustomPaint(
-                  size: canvasSize,
-                  painter: _DrawingPainter(
-                    strokes: composition.drawings,
-                    activeStroke: interactive ? controller?.activeStroke : null,
-                  ),
-                ),
-
-                // 4. Independent Canvas Elements (Text, Image, Sticker, Shape)
-                ...composition.elements.map((el) {
-                  final selected =
-                      interactive && controller?.selectedElementId == el.id;
-                  return _ElementLayer(
-                    key: ValueKey(el.id),
-                    element: el,
-                    canvasSize: canvasSize,
-                    interactive: interactive && !(controller?.isDrawingMode ?? false),
-                    selected: selected,
-                    controller: controller,
-                    onDoubleTapText: onDoubleTapText,
-                  );
-                }),
-
-                // 5. Visual-only Grid, Margin, Dynamic Alignment & Safe-Area Guides (NEVER exported)
-                if (interactive && controller != null)
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: CustomPaint(
-                        painter: _GridAndGuidesPainter(
-                          settings: controller!.gridSettings,
-                          activeGuides: controller!.activeGuides,
+        return FittedBox(
+          fit: BoxFit.contain,
+          child: SizedBox(
+            width: refSize.width,
+            height: refSize.height,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: interactive ? () => controller?.selectElement(null) : null,
+              onPanStart: (interactive && (controller?.isDrawingMode ?? false))
+                  ? (details) => controller!.startStroke(
+                        Offset(
+                          (details.localPosition.dx / refSize.width)
+                              .clamp(0.0, 1.0),
+                          (details.localPosition.dy / refSize.height)
+                              .clamp(0.0, 1.0),
                         ),
+                      )
+                  : null,
+              onPanUpdate: (interactive && (controller?.isDrawingMode ?? false))
+                  ? (details) => controller!.appendStrokePoint(
+                        Offset(
+                          (details.localPosition.dx / refSize.width)
+                              .clamp(0.0, 1.0),
+                          (details.localPosition.dy / refSize.height)
+                              .clamp(0.0, 1.0),
+                        ),
+                      )
+                  : null,
+              onPanEnd: (interactive && (controller?.isDrawingMode ?? false))
+                  ? (_) => controller!.endStroke()
+                  : null,
+              child: ClipRect(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    // 1. Background Layer
+                    _BackgroundRenderer(
+                      bg: composition.background,
+                      highRes: highRes,
+                    ),
+
+                    // 2. Collage Layout Slots (if any)
+                    if (composition.layout != null)
+                      _CollageLayoutRenderer(
+                        layout: composition.layout!,
+                        canvasSize: refSize,
+                        interactive: interactive &&
+                            !(controller?.isDrawingMode ?? false),
+                        highRes: highRes,
+                        onTapSlot: onTapSlot,
+                      ),
+
+                    // 3. Freehand Drawing Layer
+                    CustomPaint(
+                      size: refSize,
+                      painter: _DrawingPainter(
+                        strokes: composition.drawings,
+                        activeStroke:
+                            interactive ? controller?.activeStroke : null,
                       ),
                     ),
-                  ),
-                if (interactive && (controller?.showSafeAreaGuides ?? false))
-                  const _SafeAreaGuidesOverlay(),
-              ],
+
+                    // 4. Independent Canvas Elements
+                    ...composition.elements.map((el) {
+                      final selectedIds = controller?.selectedElementIds ?? const {};
+                      final selected =
+                          interactive && selectedIds.contains(el.id);
+                      final isSingleSelected = interactive &&
+                          selectedIds.length == 1 &&
+                          selectedIds.contains(el.id);
+                      final isGrouped = el.groupId != null &&
+                          el.groupId!.isNotEmpty &&
+                          (controller?.isGroupSelected ?? false) &&
+                          selected;
+
+                      return _ElementLayer(
+                        key: ValueKey(el.id),
+                        element: el,
+                        canvasSize: refSize,
+                        renderedScale: renderedScale <= 0 ? 1.0 : renderedScale,
+                        aspectRatio: aspectRatio,
+                        interactive: interactive &&
+                            !(controller?.isDrawingMode ?? false),
+                        selected: selected,
+                        showHandles: isSingleSelected && !el.locked,
+                        isGrouped: isGrouped,
+                        controller: controller,
+                        onDoubleTapText: onDoubleTapText,
+                      );
+                    }),
+
+                    // 5. Visual-only Grid, Margin, Boundary & Dynamic Alignment Guides (NEVER exported)
+                    if (interactive && controller != null)
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: CustomPaint(
+                            painter: _GridAndGuidesPainter(
+                              settings: controller!.gridSettings,
+                              activeGuides: controller!.activeGuides,
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (interactive &&
+                        (controller?.showSafeAreaGuides ?? false))
+                      const _SafeAreaGuidesOverlay(),
+                  ],
+                ),
+              ),
             ),
           ),
         );
@@ -120,10 +169,33 @@ class CompositionCanvasWidget extends StatelessWidget {
   }
 }
 
+class _CenteredAtDelegate extends SingleChildLayoutDelegate {
+  _CenteredAtDelegate({required this.center});
+
+  final Offset center;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      constraints.loosen();
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    return Offset(
+      center.dx - childSize.width / 2,
+      center.dy - childSize.height / 2,
+    );
+  }
+
+  @override
+  bool shouldRelayout(covariant _CenteredAtDelegate oldDelegate) =>
+      oldDelegate.center != center;
+}
+
 class _BackgroundRenderer extends StatelessWidget {
-  const _BackgroundRenderer({required this.bg});
+  const _BackgroundRenderer({required this.bg, required this.highRes});
 
   final CompositionBackground bg;
+  final bool highRes;
 
   @override
   Widget build(BuildContext context) {
@@ -142,24 +214,51 @@ class _BackgroundRenderer extends StatelessWidget {
       base = ColoredBox(color: Color(bg.colorValue));
     }
 
+    final hasThemeBg = bg.themeBgImagePath != null &&
+        bg.themeBgImagePath!.isNotEmpty &&
+        File(bg.themeBgImagePath!).existsSync();
+
     final hasImage = bg.kind == BackgroundKind.image &&
         bg.imagePath != null &&
         bg.imagePath!.isNotEmpty &&
         File(bg.imagePath!).existsSync();
 
-    if (!hasImage) {
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          base,
-          if (bg.overlayOpacity > 0.01)
-            ColoredBox(
-              color: Color(bg.overlayColorValue).withValues(alpha: bg.overlayOpacity),
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        base,
+        if (hasThemeBg) ...[
+          Opacity(
+            opacity: bg.themeBgOpacity.clamp(0.05, 0.85),
+            child: Image.file(
+              File(bg.themeBgImagePath!),
+              fit: BoxFit.cover,
+              cacheWidth: highRes ? null : 1600,
+              errorBuilder: (_, _, _) => const SizedBox.shrink(),
+            ),
+          ),
+          ColoredBox(
+            color: Color(bg.colorValue).withValues(alpha: 0.45),
+          ),
+        ],
+        if (hasImage) ...[
+          _buildFilteredBgImage(),
+          if (bg.blur > 0.2)
+            BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: bg.blur, sigmaY: bg.blur),
+              child: const SizedBox.expand(),
             ),
         ],
-      );
-    }
+        if (bg.overlayOpacity > 0.01)
+          ColoredBox(
+            color:
+                Color(bg.overlayColorValue).withValues(alpha: bg.overlayOpacity),
+          ),
+      ],
+    );
+  }
 
+  Widget _buildFilteredBgImage() {
     final fit = switch (bg.fit) {
       'contain' => BoxFit.contain,
       'stretch' => BoxFit.fill,
@@ -167,10 +266,19 @@ class _BackgroundRenderer extends StatelessWidget {
       _ => BoxFit.cover,
     };
 
+    final alignment = switch (bg.alignment) {
+      'top' => Alignment.topCenter,
+      'bottom' => Alignment.bottomCenter,
+      'left' => Alignment.centerLeft,
+      'right' => Alignment.centerRight,
+      _ => Alignment.center,
+    };
+
     Widget imgWidget = Image.file(
       File(bg.imagePath!),
       fit: fit,
-      cacheWidth: 1600,
+      alignment: alignment,
+      cacheWidth: highRes ? null : 1600,
       errorBuilder: (_, _, _) => const SizedBox.shrink(),
     );
 
@@ -181,21 +289,19 @@ class _BackgroundRenderer extends StatelessWidget {
       child: imgWidget,
     );
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        base,
-        Opacity(opacity: bg.opacity.clamp(0.05, 1.0), child: imgWidget),
-        if (bg.blur > 0.2)
-          BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: bg.blur, sigmaY: bg.blur),
-            child: const SizedBox.expand(),
-          ),
-        if (bg.overlayOpacity > 0.01)
-          ColoredBox(
-            color: Color(bg.overlayColorValue).withValues(alpha: bg.overlayOpacity),
-          ),
-      ],
+    if (bg.scale != 1.0 || bg.offsetX != 0.0 || bg.offsetY != 0.0) {
+      imgWidget = Transform.translate(
+        offset: Offset(bg.offsetX, bg.offsetY),
+        child: Transform.scale(
+          scale: bg.scale.clamp(0.5, 3.0),
+          child: imgWidget,
+        ),
+      );
+    }
+
+    return Opacity(
+      opacity: bg.opacity.clamp(0.05, 1.0),
+      child: imgWidget,
     );
   }
 
@@ -220,12 +326,14 @@ class _CollageLayoutRenderer extends StatelessWidget {
     required this.layout,
     required this.canvasSize,
     required this.interactive,
+    required this.highRes,
     this.onTapSlot,
   });
 
   final CollageLayout layout;
   final Size canvasSize;
   final bool interactive;
+  final bool highRes;
   final ValueChanged<CollageSlot>? onTapSlot;
 
   @override
@@ -236,7 +344,8 @@ class _CollageLayoutRenderer extends StatelessWidget {
         final top = slot.top * canvasSize.height + layout.spacing / 2;
         final w = math.max(10.0, slot.width * canvasSize.width - layout.spacing);
         final h = math.max(10.0, slot.height * canvasSize.height - layout.spacing);
-        final hasImg = slot.imagePath != null && File(slot.imagePath!).existsSync();
+        final hasImg =
+            slot.imagePath != null && File(slot.imagePath!).existsSync();
 
         return Positioned(
           left: left,
@@ -261,7 +370,7 @@ class _CollageLayoutRenderer extends StatelessWidget {
                   ? Image.file(
                       File(slot.imagePath!),
                       fit: BoxFit.cover,
-                      cacheWidth: 1080,
+                      cacheWidth: highRes ? null : 1080,
                     )
                   : (interactive
                       ? const Center(
@@ -282,16 +391,24 @@ class _ElementLayer extends StatefulWidget {
     super.key,
     required this.element,
     required this.canvasSize,
+    required this.renderedScale,
+    required this.aspectRatio,
     required this.interactive,
     required this.selected,
+    required this.showHandles,
+    required this.isGrouped,
     this.controller,
     this.onDoubleTapText,
   });
 
   final CanvasElement element;
   final Size canvasSize;
+  final double renderedScale;
+  final double aspectRatio;
   final bool interactive;
   final bool selected;
+  final bool showHandles;
+  final bool isGrouped;
   final StudioController? controller;
   final ValueChanged<CanvasElement>? onDoubleTapText;
 
@@ -301,42 +418,236 @@ class _ElementLayer extends StatefulWidget {
 
 class _ElementLayerState extends State<_ElementLayer> {
   WallpaperComposition? _beforeGesture;
+  Map<String, CanvasElement>? _groupStartSnapshot;
   late double _startX;
   late double _startY;
   late double _startScale;
   late double _startRotation;
   late Offset _startFocal;
 
+  double _handleStartValue = 1.0;
+
   @override
   Widget build(BuildContext context) {
     final el = widget.element;
     final boxW = el.width * widget.canvasSize.width;
-    final cx = el.x * widget.canvasSize.width;
-    final cy = el.y * widget.canvasSize.height;
+    final boxH = el.height * widget.canvasSize.height;
+    final center = Offset(
+      el.x * widget.canvasSize.width,
+      el.y * widget.canvasSize.height,
+    );
 
     Widget content;
     switch (el.kind) {
+      case ElementKind.notePage:
+        content = NotePageRenderer(
+          element: el,
+          widthPx: boxW,
+          highRes: !widget.interactive,
+        );
       case ElementKind.text:
         content = _buildTextElement(el, boxW);
       case ElementKind.image:
-        content = _buildImageElement(el, boxW, el.height * widget.canvasSize.height);
+        content = _buildImageElement(el, boxW, boxH);
       case ElementKind.sticker:
         content = _buildStickerElement(el);
       case ElementKind.shape:
-        content = _buildShapeElement(el, boxW, el.height * widget.canvasSize.height);
+        content = _buildShapeElement(el, boxW, boxH);
     }
 
     if (widget.selected) {
-      content = Container(
-        decoration: BoxDecoration(
-          border: Border.all(
-            color: el.locked ? Colors.amber : const Color(0xFF829477),
-            width: 1.6,
+      final borderColor = el.locked
+          ? Colors.amber
+          : (widget.isGrouped
+              ? const Color(0xFFD9A6A0)
+              : const Color(0xFF829477));
+      final isTextLike =
+          el.kind == ElementKind.text || el.kind == ElementKind.notePage;
+
+      content = Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Container(
+            decoration: BoxDecoration(
+              border: Border.all(
+                color: borderColor,
+                width: widget.isGrouped ? 2.0 : 1.5,
+              ),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            padding: const EdgeInsets.all(4),
+            child: content,
           ),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        padding: const EdgeInsets.all(4),
-        child: content,
+
+          if (widget.showHandles) ...[
+            // Top-right: Font-Size Scaling Handle ("Aa") for text/notePage
+            if (isTextLike)
+              Positioned(
+                top: -12,
+                right: -12,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onPanStart: (_) {
+                    _beforeGesture = widget.controller?.composition;
+                    _handleStartValue = el.fontSize;
+                  },
+                  onPanUpdate: (details) {
+                    final deltaPt =
+                        (details.delta.dx - details.delta.dy) * 0.25;
+                    _handleStartValue = (_handleStartValue + deltaPt).clamp(8.0, 96.0);
+                    widget.controller?.scaleFontSizeLive(el.id, _handleStartValue);
+                  },
+                  onPanEnd: (_) {
+                    if (_beforeGesture != null) {
+                      widget.controller?.endTransformGesture(_beforeGesture!);
+                      _beforeGesture = null;
+                    }
+                  },
+                  child: Container(
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF829477),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 1.5),
+                    ),
+                    alignment: Alignment.center,
+                    child: const Text(
+                      'Aa',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 9,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+
+            // Right-edge: Text-Box Width Resize Handle (reflows wrapping only)
+            if (isTextLike)
+              Positioned(
+                right: -8,
+                top: 0,
+                bottom: 0,
+                child: Center(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onPanStart: (_) {
+                      _beforeGesture = widget.controller?.composition;
+                      _handleStartValue = el.width;
+                    },
+                    onPanUpdate: (details) {
+                      final deltaFrac =
+                          (details.delta.dx * 2.0) / widget.canvasSize.width;
+                      _handleStartValue =
+                          (_handleStartValue + deltaFrac).clamp(0.20, 0.96);
+                      widget.controller
+                          ?.resizeTextBoxWidthLive(el.id, _handleStartValue);
+                    },
+                    onPanEnd: (_) {
+                      if (_beforeGesture != null) {
+                        widget.controller?.endTransformGesture(_beforeGesture!);
+                        _beforeGesture = null;
+                      }
+                    },
+                    child: Container(
+                      width: 10,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(5),
+                        border: Border.all(
+                          color: const Color(0xFF829477),
+                          width: 1.4,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+
+            // Bottom-right: Visual Element Scale Handle (all elements)
+            Positioned(
+              bottom: -11,
+              right: -11,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onPanStart: (_) {
+                  _beforeGesture = widget.controller?.composition;
+                  _handleStartValue = el.scale;
+                },
+                onPanUpdate: (details) {
+                  final deltaScale =
+                      (details.delta.dx + details.delta.dy) / 180.0;
+                  _handleStartValue =
+                      (_handleStartValue + deltaScale).clamp(0.30, 3.5);
+                  widget.controller?.scaleElementLive(el.id, _handleStartValue);
+                },
+                onPanEnd: (_) {
+                  if (_beforeGesture != null) {
+                    widget.controller?.endTransformGesture(_beforeGesture!);
+                    _beforeGesture = null;
+                  }
+                },
+                child: Container(
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF8B7058),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 1.5),
+                  ),
+                  child: const Icon(
+                    Icons.open_in_full_rounded,
+                    size: 12,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+
+            // Bottom-left: Rotate Handle (all elements)
+            Positioned(
+              bottom: -11,
+              left: -11,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onPanStart: (_) {
+                  _beforeGesture = widget.controller?.composition;
+                  _handleStartValue = el.rotation;
+                },
+                onPanUpdate: (details) {
+                  _handleStartValue += details.delta.dx * 0.015;
+                  widget.controller?.updateElement(
+                    el.copyWith(rotation: _handleStartValue),
+                    recordHistory: false,
+                  );
+                },
+                onPanEnd: (_) {
+                  if (_beforeGesture != null) {
+                    widget.controller?.endTransformGesture(_beforeGesture!);
+                    _beforeGesture = null;
+                  }
+                },
+                child: Container(
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF403E34),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 1.5),
+                  ),
+                  child: const Icon(
+                    Icons.rotate_right_rounded,
+                    size: 13,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
       );
     }
 
@@ -351,49 +662,88 @@ class _ElementLayerState extends State<_ElementLayer> {
       ),
     );
 
-    return Positioned(
-      left: cx - boxW / 2,
-      top: cy - (el.kind == ElementKind.text ? 40 : (el.height * widget.canvasSize.height) / 2),
-      width: boxW,
-      child: widget.interactive
-          ? GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onTap: () => widget.controller?.selectElement(el.id),
-              onDoubleTap: el.kind == ElementKind.text
-                  ? () => widget.onDoubleTapText?.call(el)
-                  : null,
-              onScaleStart: (details) {
-                widget.controller?.selectElement(el.id);
-                if (el.locked) return;
-                _beforeGesture = widget.controller?.composition;
-                _startX = el.x;
-                _startY = el.y;
-                _startScale = el.scale;
-                _startRotation = el.rotation;
-                _startFocal = details.focalPoint;
-              },
-              onScaleUpdate: (details) {
-                if (el.locked) return;
-                final delta = details.focalPoint - _startFocal;
-                final nx = _startX + delta.dx / widget.canvasSize.width;
-                final ny = _startY + delta.dy / widget.canvasSize.height;
-                widget.controller?.transformElementLive(
+    final child = widget.interactive
+        ? GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: () => widget.controller?.selectElement(el.id),
+            onLongPress: () => widget.controller?.toggleMultiSelect(el.id),
+            onDoubleTap: (el.kind == ElementKind.text ||
+                    el.kind == ElementKind.notePage)
+                ? () => widget.onDoubleTapText?.call(el)
+                : null,
+            onScaleStart: (details) {
+              final ctrl = widget.controller;
+              if (ctrl == null) return;
+              if (!ctrl.selectedElementIds.contains(el.id)) {
+                ctrl.selectElement(el.id);
+              }
+              if (el.locked) return;
+              _beforeGesture = ctrl.composition;
+              _startX = el.x;
+              _startY = el.y;
+              _startScale = el.scale;
+              _startRotation = el.rotation;
+              _startFocal = details.focalPoint;
+              if (ctrl.selectedElementIds.length >= 2) {
+                _groupStartSnapshot = {
+                  for (final e in ctrl.selectedElements) e.id: e,
+                };
+              } else {
+                _groupStartSnapshot = null;
+              }
+            },
+            onScaleUpdate: (details) {
+              final ctrl = widget.controller;
+              if (ctrl == null || el.locked) return;
+              final delta = (details.focalPoint - _startFocal) /
+                  widget.renderedScale;
+              final normDelta = Offset(
+                delta.dx / widget.canvasSize.width,
+                delta.dy / widget.canvasSize.height,
+              );
+
+              if (_groupStartSnapshot != null &&
+                  _groupStartSnapshot!.length >= 2) {
+                if ((details.scale - 1.0).abs() > 0.02) {
+                  ctrl.scaleSelectedGroupLive(
+                    details.scale,
+                    _groupStartSnapshot!,
+                  );
+                } else {
+                  ctrl.moveSelectedGroupLive(
+                    normalizedDelta: normDelta,
+                    startSnapshot: _groupStartSnapshot!,
+                    anchorId: el.id,
+                    aspectRatio: widget.aspectRatio,
+                  );
+                }
+              } else {
+                ctrl.transformElementLive(
                   id: el.id,
-                  x: nx,
-                  y: ny,
+                  x: _startX + normDelta.dx,
+                  y: _startY + normDelta.dy,
                   scale: _startScale * details.scale,
                   rotation: _startRotation + details.rotation,
+                  aspectRatio: widget.aspectRatio,
                 );
-              },
-              onScaleEnd: (_) {
-                if (_beforeGesture != null) {
-                  widget.controller?.endTransformGesture(_beforeGesture!);
-                  _beforeGesture = null;
-                }
-              },
-              child: Center(child: transformed),
-            )
-          : Center(child: transformed),
+              }
+            },
+            onScaleEnd: (_) {
+              if (_beforeGesture != null) {
+                widget.controller?.endTransformGesture(_beforeGesture!);
+                _beforeGesture = null;
+              }
+              _groupStartSnapshot = null;
+            },
+            child: transformed,
+          )
+        : transformed;
+
+    return Positioned.fill(
+      child: CustomSingleChildLayout(
+        delegate: _CenteredAtDelegate(center: center),
+        child: child,
+      ),
     );
   }
 
@@ -410,7 +760,7 @@ class _ElementLayerState extends State<_ElementLayer> {
     );
     final display = font.isDisplayCaps ? el.text.toUpperCase() : el.text;
 
-    final style = font
+    final baseStyle = font
         .apply(
           fontSize: el.fontSize,
           fontWeight: weight,
@@ -420,17 +770,58 @@ class _ElementLayerState extends State<_ElementLayer> {
         )
         .copyWith(
           fontStyle: el.italic ? FontStyle.italic : font.fontStyle,
+          decoration:
+              el.underline ? TextDecoration.underline : TextDecoration.none,
           shadows: el.shadowEnabled
               ? const [
-                  Shadow(blurRadius: 8, color: Colors.black54, offset: Offset(0, 2)),
+                  Shadow(
+                    blurRadius: 8,
+                    color: Colors.black54,
+                    offset: Offset(0, 2),
+                  ),
                 ]
               : null,
         );
 
-    Widget textWidget = Text(display, textAlign: align, style: style);
+    Widget buildInner(TextStyle style) {
+      if (el.parseRichText) {
+        return RichText(
+          textAlign: align,
+          text: NoteRichTextParser.buildTextSpan(
+            text: display,
+            baseStyle: style,
+            headingStyle: style.copyWith(fontWeight: FontWeight.w700),
+            quoteAccentColor: Color(el.borderColorValue),
+            forceItalic: el.italic,
+            forceUnderline: el.underline,
+          ),
+        );
+      }
+      return Text(display, textAlign: align, style: style);
+    }
+
+    Widget textWidget = buildInner(baseStyle);
+
+    // Optional text outline / stroke rendered cleanly underneath fill text
+    if (el.strokeWidth > 0.2) {
+      final strokeStyle = baseStyle.copyWith(
+        color: null,
+        foreground: Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = el.strokeWidth
+          ..color = Color(el.strokeColorValue ?? 0xFF000000),
+      );
+      textWidget = Stack(
+        children: [
+          buildInner(strokeStyle),
+          textWidget,
+        ],
+      );
+    }
 
     if (el.textBgStyle != TextBgStyle.none) {
-      final bgColor = Color(el.textBgColorValue).withValues(alpha: el.textBgOpacity);
+      final bgColor =
+          Color(el.textBgColorValue).withValues(alpha: el.textBgOpacity);
       textWidget = Container(
         padding: EdgeInsets.symmetric(
           horizontal: el.textBgStyle == TextBgStyle.highlight ? 8 : 14,
@@ -446,8 +837,8 @@ class _ElementLayerState extends State<_ElementLayer> {
       );
     }
 
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: maxW),
+    return SizedBox(
+      width: maxW,
       child: textWidget,
     );
   }
@@ -460,7 +851,11 @@ class _ElementLayerState extends State<_ElementLayer> {
         width: w,
         height: h,
         child: hasFile
-            ? Image.file(File(el.imagePath!), fit: BoxFit.cover, cacheWidth: 1080)
+            ? Image.file(
+                File(el.imagePath!),
+                fit: BoxFit.cover,
+                cacheWidth: widget.interactive ? 1080 : null,
+              )
             : Container(
                 color: Colors.black12,
                 child: const Icon(Icons.broken_image_outlined),
@@ -511,7 +906,8 @@ class _ShapePainter extends CustomPainter {
         canvas.drawRect(rect, fill);
         canvas.drawRect(rect, stroke);
       case ShapeKind.roundedRect:
-        final rrect = RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(16));
+        final rrect = RRect.fromRectAndRadius(
+            Offset.zero & size, const Radius.circular(16));
         canvas.drawRRect(rrect, fill);
         canvas.drawRRect(rrect, stroke);
       case ShapeKind.circle:
@@ -528,8 +924,10 @@ class _ShapePainter extends CustomPainter {
       case ShapeKind.arrow:
         final y = size.height / 2;
         canvas.drawLine(Offset(0, y), Offset(size.width - 6, y), stroke);
-        canvas.drawLine(Offset(size.width - 14, y - 8), Offset(size.width - 4, y), stroke);
-        canvas.drawLine(Offset(size.width - 14, y + 8), Offset(size.width - 4, y), stroke);
+        canvas.drawLine(
+            Offset(size.width - 14, y - 8), Offset(size.width - 4, y), stroke);
+        canvas.drawLine(
+            Offset(size.width - 14, y + 8), Offset(size.width - 4, y), stroke);
     }
   }
 
@@ -550,7 +948,8 @@ class _DrawingPainter extends CustomPainter {
     for (final s in all) {
       if (s.points.length < 2) continue;
       final paint = Paint()
-        ..color = Color(s.colorValue).withValues(alpha: s.isHighlighter ? 0.38 : 1.0)
+        ..color =
+            Color(s.colorValue).withValues(alpha: s.isHighlighter ? 0.38 : 1.0)
         ..strokeWidth = s.strokeWidth
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round
@@ -578,7 +977,7 @@ class _SafeAreaGuidesOverlay extends StatelessWidget {
       child: Column(
         children: [
           Container(
-            height: 92,
+            height: 112,
             color: Colors.amber.withValues(alpha: 0.14),
             alignment: Alignment.center,
             child: const Text(
@@ -588,7 +987,7 @@ class _SafeAreaGuidesOverlay extends StatelessWidget {
           ),
           const Spacer(),
           Container(
-            height: 54,
+            height: 76,
             color: Colors.amber.withValues(alpha: 0.14),
             alignment: Alignment.center,
             child: const Text(
@@ -613,12 +1012,12 @@ class _GridAndGuidesPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // 1. Configurable Grid Lines (Square / 3x3 / 4x4 / 5x5 / 6x6)
+    // 1. Configurable Grid Lines (Square / 3x3 / 4x4 / 5x5 / 6x6 / Custom)
     if (settings.visible) {
       final gridPaint = Paint()
-        ..color = Colors.white.withValues(alpha: 0.24)
+        ..color = Colors.white.withValues(alpha: 0.25)
         ..strokeWidth = 0.8;
-      final divs = settings.gridType.divisions;
+      final divs = settings.effectiveDivisions;
       for (var i = 1; i < divs; i++) {
         final x = (size.width / divs) * i;
         final y = (size.height / divs) * i;
@@ -627,8 +1026,8 @@ class _GridAndGuidesPainter extends CustomPainter {
       }
       if (settings.showCenterLines) {
         final centerPaint = Paint()
-          ..color = const Color(0xFFA8B79A).withValues(alpha: 0.45)
-          ..strokeWidth = 1.0;
+          ..color = const Color(0xFFA8B79A).withValues(alpha: 0.5)
+          ..strokeWidth = 1.1;
         canvas.drawLine(
           Offset(size.width / 2, 0),
           Offset(size.width / 2, size.height),
@@ -642,10 +1041,22 @@ class _GridAndGuidesPainter extends CustomPainter {
       }
     }
 
-    // 2. Margin Guides
+    // 2. Canvas Boundary Guides
+    if (settings.showCanvasBoundaries) {
+      final boundaryPaint = Paint()
+        ..color = const Color(0xFF8B7058).withValues(alpha: 0.65)
+        ..strokeWidth = 1.4
+        ..style = PaintingStyle.stroke;
+      canvas.drawRect(
+        Rect.fromLTWH(1, 1, size.width - 2, size.height - 2),
+        boundaryPaint,
+      );
+    }
+
+    // 3. Margin Guides
     if (settings.showMarginGuides) {
       final marginPaint = Paint()
-        ..color = const Color(0xFFD9A6A0).withValues(alpha: 0.5)
+        ..color = const Color(0xFFD9A6A0).withValues(alpha: 0.6)
         ..strokeWidth = 1.0
         ..style = PaintingStyle.stroke;
       final mx = size.width * GridAlignmentEngine.canvasMargin;
@@ -656,16 +1067,28 @@ class _GridAndGuidesPainter extends CustomPainter {
       );
     }
 
-    // 3. Dynamic Alignment & Equal-Spacing Guides (active during drag only)
+    // 4. Dynamic Alignment, Equal-Spacing & Grid-Intersection Guides (drag only)
     for (final guide in activeGuides) {
+      final color = switch (guide.kind) {
+        GuideKind.center => const Color(0xFF829477),
+        GuideKind.equalSpacing => const Color(0xFFD9A6A0),
+        GuideKind.grid => const Color(0xFFE0C070),
+        GuideKind.canvasEdge => const Color(0xFF8B7058),
+        GuideKind.element => const Color(0xFF88D4E8),
+      };
       final paint = Paint()
-        ..color = guide.isEqualSpacing
-            ? const Color(0xFFD9A6A0)
-            : const Color(0xFF829477)
+        ..color = color
         ..strokeWidth = 1.6;
       if (guide.orientation == GuideOrientation.vertical) {
         final x = guide.position * size.width;
         canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
+        if (guide.intersectionOtherAxis != null) {
+          canvas.drawCircle(
+            Offset(x, guide.intersectionOtherAxis! * size.height),
+            4.5,
+            Paint()..color = color,
+          );
+        }
       } else {
         final y = guide.position * size.height;
         canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
@@ -675,5 +1098,6 @@ class _GridAndGuidesPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _GridAndGuidesPainter oldDelegate) =>
-      oldDelegate.settings != settings || oldDelegate.activeGuides != activeGuides;
+      oldDelegate.settings != settings ||
+      oldDelegate.activeGuides != activeGuides;
 }

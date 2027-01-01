@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
@@ -7,13 +8,14 @@ import 'package:uuid/uuid.dart';
 
 /// Interactive state controller for the Aurelia Wallpaper & Visual Composition Studio.
 /// Provides undo/redo history, Instagram-inspired grid & dynamic alignment guides,
-/// magnetic snapping, multi-selection, precision align/distribute, locking,
-/// layering, duplication, and freehand drawing.
+/// magnetic snapping, multi-selection, grouping/ungrouping, 3 distinct scaling ops
+/// (font size, text-box width, element visual scale), edge-aware alignment/distribution,
+/// equalise spacing, locking, layering, duplication, restore-original, and drawing.
 class StudioController extends ChangeNotifier {
   StudioController(WallpaperComposition initial) : _current = initial;
 
   static const _uuid = Uuid();
-  static const int _maxHistory = 50;
+  static const int _maxHistory = 60;
 
   WallpaperComposition _current;
   WallpaperComposition get composition => _current;
@@ -32,16 +34,49 @@ class StudioController extends ChangeNotifier {
   String? _selectedElementId;
   String? get selectedElementId => _selectedElementId;
 
+  bool isMultiSelectMode = false;
   final Set<String> _multiSelectedIds = {};
-  Set<String> get selectedElementIds => _multiSelectedIds.isNotEmpty
-      ? Set.unmodifiable(_multiSelectedIds)
-      : (_selectedElementId != null ? {_selectedElementId!} : const {});
+
+  Set<String> get selectedElementIds {
+    if (_multiSelectedIds.isNotEmpty) {
+      return Set.unmodifiable(_multiSelectedIds);
+    }
+    return _selectedElementId != null ? {_selectedElementId!} : const {};
+  }
+
+  List<CanvasElement> get selectedElements {
+    final ids = selectedElementIds;
+    return _current.elements.where((e) => ids.contains(e.id)).toList();
+  }
 
   CanvasElement? get selectedElement => _selectedElementId == null
       ? null
       : _current.elements.where((e) => e.id == _selectedElementId).firstOrNull;
 
+  bool get isGroupSelected {
+    final els = selectedElements;
+    if (els.length < 2) return false;
+    final gid = els.first.groupId;
+    if (gid == null || gid.isEmpty) return false;
+    return els.every((e) => e.groupId == gid);
+  }
+
+  String get selectionSummaryLabel {
+    final els = selectedElements;
+    if (els.isEmpty) return '';
+    if (isGroupSelected) return 'Group (${els.length})';
+    if (els.length > 1) return '${els.length} Selected';
+    return switch (els.first.kind) {
+      ElementKind.notePage => 'Note Page',
+      ElementKind.text => 'Text',
+      ElementKind.image => 'Image',
+      ElementKind.sticker => 'Sticker',
+      ElementKind.shape => 'Shape',
+    };
+  }
+
   bool get showSafeAreaGuides => _current.gridSettings.showSafeAreaGuides;
+  bool get canRestoreOriginal => _current.originalSnapshotJson != null;
 
   List<AlignmentGuideLine> activeGuides = const [];
 
@@ -53,20 +88,61 @@ class StudioController extends ChangeNotifier {
   double drawingStrokeWidth = 4.0;
   DrawingStroke? activeStroke;
 
-  /// Warns if any text element is placed inside typical Android lock-screen clock
-  /// (top 22%) or bottom navigation/dock area (bottom 14%).
-  bool get hasSafeAreaWarning {
-    return _current.elements.any(
-      (e) => e.kind == ElementKind.text && (e.y < 0.20 || e.y > 0.86),
-    );
+  /// Warns if any text or notePage element sits inside typical Android
+  /// lock-screen clock (top 18%) or bottom navigation/dock area (bottom 14%).
+  bool hasSafeAreaWarningForRatio(double aspectRatio) {
+    return _current.elements.any((e) {
+      if (e.kind != ElementKind.text && e.kind != ElementKind.notePage) {
+        return false;
+      }
+      final b = ElementBounds.estimate(e, aspectRatio: aspectRatio);
+      return b.top < 0.16 || b.bottom > 0.88;
+    });
   }
+
+  bool get hasSafeAreaWarning => hasSafeAreaWarningForRatio(9 / 19.5);
 
   void markSaved() {
     _hasUnsavedChanges = false;
     notifyListeners();
   }
 
+  void toggleMultiSelectMode() {
+    isMultiSelectMode = !isMultiSelectMode;
+    notifyListeners();
+  }
+
   void selectElement(String? id) {
+    if (id == null) {
+      _multiSelectedIds.clear();
+      if (_selectedElementId == null) return;
+      _selectedElementId = null;
+      notifyListeners();
+      return;
+    }
+
+    if (isMultiSelectMode) {
+      toggleMultiSelect(id);
+      return;
+    }
+
+    final el = _current.elements.where((e) => e.id == id).firstOrNull;
+    if (el == null) return;
+
+    // Auto-select all members of a group when tapping any grouped element
+    if (el.groupId != null && el.groupId!.isNotEmpty) {
+      _multiSelectedIds
+        ..clear()
+        ..addAll(
+          _current.elements
+              .where((e) => e.groupId == el.groupId)
+              .map((e) => e.id),
+        );
+      _selectedElementId = id;
+      notifyListeners();
+      return;
+    }
+
     _multiSelectedIds.clear();
     if (_selectedElementId == id) return;
     _selectedElementId = id;
@@ -82,7 +158,8 @@ class StudioController extends ChangeNotifier {
     } else {
       _multiSelectedIds.add(id);
     }
-    _selectedElementId = _multiSelectedIds.isNotEmpty ? _multiSelectedIds.last : null;
+    _selectedElementId =
+        _multiSelectedIds.isNotEmpty ? _multiSelectedIds.last : null;
     notifyListeners();
   }
 
@@ -94,13 +171,18 @@ class StudioController extends ChangeNotifier {
 
   void toggleSafeAreaGuides() {
     updateGridSettings(
-      gridSettings.copyWith(showSafeAreaGuides: !gridSettings.showSafeAreaGuides),
+      gridSettings.copyWith(
+        showSafeAreaGuides: !gridSettings.showSafeAreaGuides,
+      ),
     );
   }
 
   void setDrawingMode(bool enabled) {
     isDrawingMode = enabled;
-    if (enabled) _selectedElementId = null;
+    if (enabled) {
+      _selectedElementId = null;
+      _multiSelectedIds.clear();
+    }
     notifyListeners();
   }
 
@@ -120,9 +202,11 @@ class StudioController extends ChangeNotifier {
     _redoStack.add(_current);
     _current = _undoStack.removeLast();
     _hasUnsavedChanges = true;
-    if (_selectedElementId != null &&
-        !_current.elements.any((e) => e.id == _selectedElementId)) {
-      _selectedElementId = null;
+    final existingIds = _current.elements.map((e) => e.id).toSet();
+    _multiSelectedIds.removeWhere((id) => !existingIds.contains(id));
+    if (_selectedElementId != null && !existingIds.contains(_selectedElementId)) {
+      _selectedElementId =
+          _multiSelectedIds.isNotEmpty ? _multiSelectedIds.last : null;
     }
     notifyListeners();
   }
@@ -132,6 +216,12 @@ class StudioController extends ChangeNotifier {
     _undoStack.add(_current);
     _current = _redoStack.removeLast();
     _hasUnsavedChanges = true;
+    final existingIds = _current.elements.map((e) => e.id).toSet();
+    _multiSelectedIds.removeWhere((id) => !existingIds.contains(id));
+    if (_selectedElementId != null && !existingIds.contains(_selectedElementId)) {
+      _selectedElementId =
+          _multiSelectedIds.isNotEmpty ? _multiSelectedIds.last : null;
+    }
     notifyListeners();
   }
 
@@ -144,6 +234,10 @@ class StudioController extends ChangeNotifier {
       aspectPreset: preset,
       customAspectRatio: customRatio ?? _current.customAspectRatio,
     ));
+  }
+
+  void setOutputResolution(String resolution) {
+    _commit(_current.copyWith(outputResolution: resolution));
   }
 
   void updateBackground(CompositionBackground bg) {
@@ -173,8 +267,77 @@ class StudioController extends ChangeNotifier {
     _commit(template.copyWith(
       id: _current.id,
       sourceNoteId: _current.sourceNoteId,
+      originalSnapshotJson: _current.originalSnapshotJson,
+      gridSettings: _current.gridSettings,
     ));
     _selectedElementId = null;
+    _multiSelectedIds.clear();
+  }
+
+  // --- Restore Original / Reset Typography ---
+
+  void restoreOriginalComposition() {
+    final raw = _current.originalSnapshotJson;
+    if (raw == null || raw.isEmpty) return;
+    final original = WallpaperComposition.fromJsonString(raw);
+    _commit(
+      original.copyWith(
+        id: _current.id,
+        name: _current.name,
+        aspectPreset: _current.aspectPreset,
+        customAspectRatio: _current.customAspectRatio,
+        gridSettings: _current.gridSettings,
+        outputResolution: _current.outputResolution,
+        originalSnapshotJson: raw,
+      ),
+    );
+    _selectedElementId =
+        _current.elements.isNotEmpty ? _current.elements.first.id : null;
+    _multiSelectedIds.clear();
+    notifyListeners();
+  }
+
+  void resetSelectedTypography() {
+    final el = selectedElement;
+    if (el == null) return;
+
+    CanvasElement? orig;
+    final raw = _current.originalSnapshotJson;
+    if (raw != null && raw.isNotEmpty) {
+      final originalComp = WallpaperComposition.fromJsonString(raw);
+      orig = originalComp.elements.where((e) => e.id == el.id).firstOrNull;
+    }
+
+    if (orig != null) {
+      updateElement(
+        el.copyWith(
+          fontId: orig.fontId,
+          fontSize: orig.fontSize,
+          fontWeight: orig.fontWeight,
+          lineSpacing: orig.lineSpacing,
+          letterSpacing: orig.letterSpacing,
+          colorValue: orig.colorValue,
+          italic: orig.italic,
+          underline: orig.underline,
+          textAlign: orig.textAlign,
+          scale: orig.scale,
+          width: orig.width,
+        ),
+      );
+    } else {
+      updateElement(
+        el.copyWith(
+          fontId: el.kind == ElementKind.notePage ? 'inter' : 'libre_baskerville',
+          fontSize: el.kind == ElementKind.notePage ? 16.0 : 20.0,
+          fontWeight: 400,
+          lineSpacing: el.kind == ElementKind.notePage ? 1.6 : 1.45,
+          letterSpacing: 0.0,
+          italic: false,
+          underline: false,
+          scale: 1.0,
+        ),
+      );
+    }
   }
 
   // --- Element Operations ---
@@ -197,6 +360,7 @@ class StudioController extends ChangeNotifier {
       y: y,
     );
     _commit(_current.copyWith(elements: [..._current.elements, el]));
+    _multiSelectedIds.clear();
     _selectedElementId = el.id;
     notifyListeners();
     return el;
@@ -213,6 +377,7 @@ class StudioController extends ChangeNotifier {
       height: 0.34,
     );
     _commit(_current.copyWith(elements: [..._current.elements, el]));
+    _multiSelectedIds.clear();
     _selectedElementId = el.id;
     notifyListeners();
     return el;
@@ -230,6 +395,7 @@ class StudioController extends ChangeNotifier {
       height: 0.14,
     );
     _commit(_current.copyWith(elements: [..._current.elements, el]));
+    _multiSelectedIds.clear();
     _selectedElementId = el.id;
     notifyListeners();
     return el;
@@ -245,9 +411,12 @@ class StudioController extends ChangeNotifier {
       x: 0.5,
       y: 0.5,
       width: 0.38,
-      height: shapeKind == ShapeKind.line || shapeKind == ShapeKind.arrow ? 0.06 : 0.18,
+      height: shapeKind == ShapeKind.line || shapeKind == ShapeKind.arrow
+          ? 0.06
+          : 0.18,
     );
     _commit(_current.copyWith(elements: [..._current.elements, el]));
+    _multiSelectedIds.clear();
     _selectedElementId = el.id;
     notifyListeners();
     return el;
@@ -266,6 +435,80 @@ class StudioController extends ChangeNotifier {
     }
   }
 
+  // --- Three Distinct Scaling Operations ---
+
+  /// 1. Font Scaling: modifies actual `fontSize` property without changing width or scale.
+  void scaleFontSizeLive(String id, double newFontSize) {
+    final clamped = newFontSize.clamp(8.0, 96.0);
+    final el = _current.elements.where((e) => e.id == id).firstOrNull;
+    if (el == null || el.locked) return;
+    updateElement(el.copyWith(fontSize: clamped), recordHistory: false);
+  }
+
+  void setFontSize(double newFontSize, {bool recordHistory = true}) {
+    final clamped = newFontSize.clamp(8.0, 96.0);
+    final ids = selectedElementIds;
+    if (ids.isEmpty) return;
+    final updated = _current.elements.map((e) {
+      if (!ids.contains(e.id) || e.locked) return e;
+      if (e.kind != ElementKind.text && e.kind != ElementKind.notePage) return e;
+      return e.copyWith(fontSize: clamped);
+    }).toList();
+    if (recordHistory) {
+      _commit(_current.copyWith(elements: updated));
+    } else {
+      _current = _current.copyWith(elements: updated);
+      _hasUnsavedChanges = true;
+      notifyListeners();
+    }
+  }
+
+  /// 2. Text-Box Resizing: modifies container `width` (changes line wrapping)
+  /// without altering `fontSize` or visual `scale`.
+  void resizeTextBoxWidthLive(String id, double newWidth) {
+    final el = _current.elements.where((e) => e.id == id).firstOrNull;
+    if (el == null || el.locked) return;
+    updateElement(
+      el.copyWith(width: newWidth.clamp(0.20, 0.96)),
+      recordHistory: false,
+    );
+  }
+
+  /// 3. Element Visual Scaling: modifies object `scale` while keeping text editable.
+  void scaleElementLive(String id, double newScale) {
+    final el = _current.elements.where((e) => e.id == id).firstOrNull;
+    if (el == null || el.locked) return;
+    updateElement(
+      el.copyWith(scale: newScale.clamp(0.30, 3.5)),
+      recordHistory: false,
+    );
+  }
+
+  /// Group Scaling: scales all selected elements proportionally around their centroid.
+  void scaleSelectedGroupLive(
+    double scaleFactor,
+    Map<String, CanvasElement> startSnapshot,
+  ) {
+    final targets = startSnapshot.values.where((e) => !e.locked).toList();
+    if (targets.isEmpty) return;
+
+    final cx = targets.map((e) => e.x).reduce((a, b) => a + b) / targets.length;
+    final cy = targets.map((e) => e.y).reduce((a, b) => a + b) / targets.length;
+
+    final updated = _current.elements.map((e) {
+      final start = startSnapshot[e.id];
+      if (start == null || start.locked) return e;
+      final newScale = (start.scale * scaleFactor).clamp(0.30, 3.5);
+      final nx = (cx + (start.x - cx) * scaleFactor).clamp(0.02, 0.98);
+      final ny = (cy + (start.y - cy) * scaleFactor).clamp(0.02, 0.98);
+      return e.copyWith(scale: newScale, x: nx, y: ny);
+    }).toList();
+
+    _current = _current.copyWith(elements: updated);
+    _hasUnsavedChanges = true;
+    notifyListeners();
+  }
+
   /// Live drag/scale/rotate with magnetic snapping & dynamic alignment guides.
   void transformElementLive({
     required String id,
@@ -273,6 +516,7 @@ class StudioController extends ChangeNotifier {
     required double y,
     required double scale,
     required double rotation,
+    double aspectRatio = 9 / 19.5,
   }) {
     final el = _current.elements.where((e) => e.id == id).firstOrNull;
     if (el == null || el.locked) return;
@@ -283,6 +527,7 @@ class StudioController extends ChangeNotifier {
       rawY: y,
       allElements: _current.elements,
       settings: gridSettings,
+      aspectRatio: aspectRatio,
     );
 
     activeGuides = snap.guides;
@@ -291,11 +536,49 @@ class StudioController extends ChangeNotifier {
       el.copyWith(
         x: snap.x,
         y: snap.y,
-        scale: scale.clamp(0.35, 3.5),
+        scale: scale.clamp(0.30, 3.5),
         rotation: rotation,
       ),
       recordHistory: false,
     );
+  }
+
+  /// Moves all multi-selected or grouped elements together while snapping the anchor.
+  void moveSelectedGroupLive({
+    required Offset normalizedDelta,
+    required Map<String, CanvasElement> startSnapshot,
+    required String anchorId,
+    double aspectRatio = 9 / 19.5,
+  }) {
+    final anchorStart = startSnapshot[anchorId];
+    if (anchorStart == null || anchorStart.locked) return;
+
+    final snap = GridAlignmentEngine.computeSnap(
+      moving: anchorStart,
+      rawX: anchorStart.x + normalizedDelta.dx,
+      rawY: anchorStart.y + normalizedDelta.dy,
+      allElements: _current.elements,
+      settings: gridSettings,
+      ignoreElementIds: startSnapshot.keys.toSet(),
+      aspectRatio: aspectRatio,
+    );
+
+    activeGuides = snap.guides;
+    final dx = snap.x - anchorStart.x;
+    final dy = snap.y - anchorStart.y;
+
+    final updated = _current.elements.map((e) {
+      final start = startSnapshot[e.id];
+      if (start == null || start.locked) return e;
+      return e.copyWith(
+        x: (start.x + dx).clamp(0.02, 0.98),
+        y: (start.y + dy).clamp(0.02, 0.98),
+      );
+    }).toList();
+
+    _current = _current.copyWith(elements: updated);
+    _hasUnsavedChanges = true;
+    notifyListeners();
   }
 
   void endTransformGesture(WallpaperComposition beforeGesture) {
@@ -306,7 +589,126 @@ class StudioController extends ChangeNotifier {
     notifyListeners();
   }
 
-  // --- Precision Alignment & Distribution ---
+  // --- Grouping ---
+
+  void groupSelected() {
+    final ids = selectedElementIds;
+    if (ids.length < 2) return;
+    final gid = _uuid.v4();
+    final updated = _current.elements
+        .map((e) => ids.contains(e.id) ? e.copyWith(groupId: gid) : e)
+        .toList();
+    _commit(_current.copyWith(elements: updated));
+  }
+
+  void ungroupSelected() {
+    final ids = selectedElementIds;
+    if (ids.isEmpty) return;
+    final updated = _current.elements
+        .map((e) => ids.contains(e.id) ? e.copyWith(clearGroupId: true) : e)
+        .toList();
+    _commit(_current.copyWith(elements: updated));
+  }
+
+  // --- Edge-Aware Precision Alignment & Distribution ---
+
+  void alignLeft({double aspectRatio = 9 / 19.5}) {
+    final els = selectedElements.where((e) => !e.locked).toList();
+    if (els.isEmpty) return;
+    final boundsMap = {
+      for (final e in els) e.id: ElementBounds.estimate(e, aspectRatio: aspectRatio),
+    };
+    final targetLeft = els.length == 1
+        ? GridAlignmentEngine.canvasMargin
+        : boundsMap.values.map((b) => b.left).reduce(math.min);
+
+    final updated = _current.elements.map((e) {
+      final b = boundsMap[e.id];
+      if (b == null) return e;
+      return e.copyWith(x: (targetLeft + b.width / 2).clamp(0.05, 0.95));
+    }).toList();
+    _commit(_current.copyWith(elements: updated));
+  }
+
+  void alignRight({double aspectRatio = 9 / 19.5}) {
+    final els = selectedElements.where((e) => !e.locked).toList();
+    if (els.isEmpty) return;
+    final boundsMap = {
+      for (final e in els) e.id: ElementBounds.estimate(e, aspectRatio: aspectRatio),
+    };
+    final targetRight = els.length == 1
+        ? 1.0 - GridAlignmentEngine.canvasMargin
+        : boundsMap.values.map((b) => b.right).reduce(math.max);
+
+    final updated = _current.elements.map((e) {
+      final b = boundsMap[e.id];
+      if (b == null) return e;
+      return e.copyWith(x: (targetRight - b.width / 2).clamp(0.05, 0.95));
+    }).toList();
+    _commit(_current.copyWith(elements: updated));
+  }
+
+  void alignCenterH() {
+    final els = selectedElements.where((e) => !e.locked).toList();
+    if (els.isEmpty) return;
+    final targetX = els.length == 1
+        ? 0.5
+        : els.map((e) => e.x).reduce((a, b) => a + b) / els.length;
+    final ids = els.map((e) => e.id).toSet();
+    final updated = _current.elements
+        .map((e) => ids.contains(e.id) ? e.copyWith(x: targetX) : e)
+        .toList();
+    _commit(_current.copyWith(elements: updated));
+  }
+
+  void alignTop({double aspectRatio = 9 / 19.5}) {
+    final els = selectedElements.where((e) => !e.locked).toList();
+    if (els.isEmpty) return;
+    final boundsMap = {
+      for (final e in els) e.id: ElementBounds.estimate(e, aspectRatio: aspectRatio),
+    };
+    final targetTop = els.length == 1
+        ? GridAlignmentEngine.canvasMargin
+        : boundsMap.values.map((b) => b.top).reduce(math.min);
+
+    final updated = _current.elements.map((e) {
+      final b = boundsMap[e.id];
+      if (b == null) return e;
+      return e.copyWith(y: (targetTop + b.height / 2).clamp(0.05, 0.95));
+    }).toList();
+    _commit(_current.copyWith(elements: updated));
+  }
+
+  void alignBottom({double aspectRatio = 9 / 19.5}) {
+    final els = selectedElements.where((e) => !e.locked).toList();
+    if (els.isEmpty) return;
+    final boundsMap = {
+      for (final e in els) e.id: ElementBounds.estimate(e, aspectRatio: aspectRatio),
+    };
+    final targetBottom = els.length == 1
+        ? 1.0 - GridAlignmentEngine.canvasMargin
+        : boundsMap.values.map((b) => b.bottom).reduce(math.max);
+
+    final updated = _current.elements.map((e) {
+      final b = boundsMap[e.id];
+      if (b == null) return e;
+      return e.copyWith(y: (targetBottom - b.height / 2).clamp(0.05, 0.95));
+    }).toList();
+    _commit(_current.copyWith(elements: updated));
+  }
+
+  void alignMiddleV() {
+    final els = selectedElements.where((e) => !e.locked).toList();
+    if (els.isEmpty) return;
+    final targetY = els.length == 1
+        ? 0.5
+        : els.map((e) => e.y).reduce((a, b) => a + b) / els.length;
+    final ids = els.map((e) => e.id).toSet();
+    final updated = _current.elements
+        .map((e) => ids.contains(e.id) ? e.copyWith(y: targetY) : e)
+        .toList();
+    _commit(_current.copyWith(elements: updated));
+  }
 
   void alignSelected({double? x, double? y}) {
     final ids = selectedElementIds;
@@ -317,13 +719,6 @@ class StudioController extends ChangeNotifier {
     }).toList();
     _commit(_current.copyWith(elements: updated));
   }
-
-  void alignLeft() => alignSelected(x: 0.14);
-  void alignCenterH() => alignSelected(x: 0.5);
-  void alignRight() => alignSelected(x: 0.86);
-  void alignTop() => alignSelected(y: 0.18);
-  void alignMiddleV() => alignSelected(y: 0.5);
-  void alignBottom() => alignSelected(y: 0.82);
 
   void distributeVertically() {
     final targets = _current.elements
@@ -369,46 +764,134 @@ class StudioController extends ChangeNotifier {
     _commit(_current.copyWith(elements: updated));
   }
 
+  void equaliseVerticalSpacing({double aspectRatio = 9 / 19.5}) {
+    final targets = _current.elements
+        .where((e) => selectedElementIds.length >= 3
+            ? selectedElementIds.contains(e.id)
+            : true)
+        .where((e) => !e.locked)
+        .toList();
+    if (targets.length < 3) return;
+    final bounds = {
+      for (final e in targets)
+        e.id: ElementBounds.estimate(e, aspectRatio: aspectRatio),
+    };
+    targets.sort((a, b) => bounds[a.id]!.top.compareTo(bounds[b.id]!.top));
+    final totalSpan =
+        bounds[targets.last.id]!.bottom - bounds[targets.first.id]!.top;
+    final totalHeights =
+        targets.fold<double>(0.0, (sum, e) => sum + bounds[e.id]!.height);
+    final gap = (totalSpan - totalHeights) / (targets.length - 1);
+
+    final newYMap = <String, double>{};
+    double cursor = bounds[targets.first.id]!.top;
+    for (final e in targets) {
+      final h = bounds[e.id]!.height;
+      newYMap[e.id] = (cursor + h / 2).clamp(0.05, 0.95);
+      cursor += h + gap;
+    }
+    final updated = _current.elements
+        .map((e) => newYMap.containsKey(e.id) ? e.copyWith(y: newYMap[e.id]!) : e)
+        .toList();
+    _commit(_current.copyWith(elements: updated));
+  }
+
+  void equaliseHorizontalSpacing({double aspectRatio = 9 / 19.5}) {
+    final targets = _current.elements
+        .where((e) => selectedElementIds.length >= 3
+            ? selectedElementIds.contains(e.id)
+            : true)
+        .where((e) => !e.locked)
+        .toList();
+    if (targets.length < 3) return;
+    final bounds = {
+      for (final e in targets)
+        e.id: ElementBounds.estimate(e, aspectRatio: aspectRatio),
+    };
+    targets.sort((a, b) => bounds[a.id]!.left.compareTo(bounds[b.id]!.left));
+    final totalSpan =
+        bounds[targets.last.id]!.right - bounds[targets.first.id]!.left;
+    final totalWidths =
+        targets.fold<double>(0.0, (sum, e) => sum + bounds[e.id]!.width);
+    final gap = (totalSpan - totalWidths) / (targets.length - 1);
+
+    final newXMap = <String, double>{};
+    double cursor = bounds[targets.first.id]!.left;
+    for (final e in targets) {
+      final w = bounds[e.id]!.width;
+      newXMap[e.id] = (cursor + w / 2).clamp(0.05, 0.95);
+      cursor += w + gap;
+    }
+    final updated = _current.elements
+        .map((e) => newXMap.containsKey(e.id) ? e.copyWith(x: newXMap[e.id]!) : e)
+        .toList();
+    _commit(_current.copyWith(elements: updated));
+  }
+
+  // --- Multi-element Mutations ---
+
   void duplicateSelected() {
-    final el = selectedElement;
-    if (el == null) return;
-    final copy = el.duplicate();
-    _commit(_current.copyWith(elements: [..._current.elements, copy]));
-    _selectedElementId = copy.id;
+    final els = selectedElements;
+    if (els.isEmpty) return;
+    final newGroupId = els.length >= 2 ? _uuid.v4() : null;
+    final copies = els
+        .map((e) => newGroupId != null
+            ? e.duplicate().copyWith(groupId: newGroupId)
+            : e.duplicate())
+        .toList();
+    _commit(_current.copyWith(elements: [..._current.elements, ...copies]));
+    _multiSelectedIds
+      ..clear()
+      ..addAll(copies.length > 1 ? copies.map((c) => c.id) : const []);
+    _selectedElementId = copies.last.id;
     notifyListeners();
   }
 
   void deleteSelected() {
-    if (_selectedElementId == null) return;
-    final next = _current.elements.where((e) => e.id != _selectedElementId).toList();
+    final ids = selectedElementIds;
+    if (ids.isEmpty) return;
+    final next = _current.elements.where((e) => !ids.contains(e.id)).toList();
     _selectedElementId = null;
+    _multiSelectedIds.clear();
     _commit(_current.copyWith(elements: next));
   }
 
   void bringSelectedToFront() {
-    final el = selectedElement;
-    if (el == null) return;
-    final rest = _current.elements.where((e) => e.id != el.id).toList();
-    _commit(_current.copyWith(elements: [...rest, el]));
+    final ids = selectedElementIds;
+    if (ids.isEmpty) return;
+    final rest = _current.elements.where((e) => !ids.contains(e.id)).toList();
+    final sel = _current.elements.where((e) => ids.contains(e.id)).toList();
+    _commit(_current.copyWith(elements: [...rest, ...sel]));
   }
 
   void sendSelectedToBack() {
-    final el = selectedElement;
-    if (el == null) return;
-    final rest = _current.elements.where((e) => e.id != el.id).toList();
-    _commit(_current.copyWith(elements: [el, ...rest]));
+    final ids = selectedElementIds;
+    if (ids.isEmpty) return;
+    final rest = _current.elements.where((e) => !ids.contains(e.id)).toList();
+    final sel = _current.elements.where((e) => ids.contains(e.id)).toList();
+    _commit(_current.copyWith(elements: [...sel, ...rest]));
   }
 
   void toggleLockSelected() {
-    final el = selectedElement;
-    if (el == null) return;
-    updateElement(el.copyWith(locked: !el.locked));
+    final els = selectedElements;
+    if (els.isEmpty) return;
+    final shouldLock = els.any((e) => !e.locked);
+    final ids = els.map((e) => e.id).toSet();
+    final updated = _current.elements
+        .map((e) => ids.contains(e.id) ? e.copyWith(locked: shouldLock) : e)
+        .toList();
+    _commit(_current.copyWith(elements: updated));
   }
 
   void resetSelectedPosition() {
-    final el = selectedElement;
-    if (el == null || el.locked) return;
-    updateElement(el.copyWith(x: 0.5, y: 0.5, rotation: 0.0, scale: 1.0));
+    final ids = selectedElementIds;
+    if (ids.isEmpty) return;
+    final updated = _current.elements
+        .map((e) => ids.contains(e.id) && !e.locked
+            ? e.copyWith(x: 0.5, y: 0.5, rotation: 0.0, scale: 1.0)
+            : e)
+        .toList();
+    _commit(_current.copyWith(elements: updated));
   }
 
   // --- Freehand Drawing ---
@@ -421,7 +904,8 @@ class StudioController extends ChangeNotifier {
     activeStroke = DrawingStroke(
       points: [normalizedPoint],
       colorValue: drawingColorValue,
-      strokeWidth: isHighlighterMode ? drawingStrokeWidth * 3.0 : drawingStrokeWidth,
+      strokeWidth:
+          isHighlighterMode ? drawingStrokeWidth * 3.0 : drawingStrokeWidth,
       isHighlighter: isHighlighterMode,
     );
     notifyListeners();

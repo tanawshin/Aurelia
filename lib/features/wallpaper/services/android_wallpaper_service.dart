@@ -19,8 +19,26 @@ enum WallpaperTarget {
 
 enum WallpaperExportFormat { png, jpeg }
 
-/// Renders a RepaintBoundary wallpaper preview to a high-resolution local PNG or JPEG
-/// and optionally applies it via Android's native WallpaperManager.
+enum WallpaperResolution {
+  fhd1080('1080p', '1080p', 1080),
+  qhd1440('1440p', '1440p', 1440),
+  device('device', 'Device', 0);
+
+  const WallpaperResolution(this.key, this.label, this.widthPx);
+  final String key;
+  final String label;
+  final int widthPx;
+
+  static WallpaperResolution fromKey(String key) {
+    return WallpaperResolution.values.firstWhere(
+      (r) => r.key == key,
+      orElse: () => WallpaperResolution.fhd1080,
+    );
+  }
+}
+
+/// Renders a RepaintBoundary wallpaper preview to an exact high-resolution
+/// local PNG or JPEG and optionally applies it via Android's native WallpaperManager.
 class AndroidWallpaperService {
   static const _channel = MethodChannel('com.aurelia/wallpaper');
 
@@ -28,6 +46,7 @@ class AndroidWallpaperService {
     required GlobalKey boundaryKey,
     required MarginaliaStorage storage,
     double pixelRatio = 3.0,
+    int? targetWidthPx,
     WallpaperExportFormat format = WallpaperExportFormat.png,
   }) async {
     final boundary =
@@ -36,13 +55,23 @@ class AndroidWallpaperService {
       throw StateError('Wallpaper preview is not ready yet.');
     }
 
-    final image = await boundary.toImage(pixelRatio: pixelRatio);
-    final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-    if (byteData == null) {
-      throw StateError('Failed to encode wallpaper image.');
+    final logicalW = boundary.size.width;
+    final effectiveRatio = (targetWidthPx != null && targetWidthPx > 0 && logicalW > 0)
+        ? (targetWidthPx / logicalW).clamp(1.0, 6.0)
+        : pixelRatio.clamp(1.0, 6.0);
+
+    final image = await boundary.toImage(pixelRatio: effectiveRatio);
+    final Uint8List pngBytes;
+    try {
+      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+      if (byteData == null) {
+        throw StateError('Failed to encode wallpaper image.');
+      }
+      pngBytes = byteData.buffer.asUint8List();
+    } finally {
+      image.dispose();
     }
 
-    final pngBytes = byteData.buffer.asUint8List();
     final stamp = DateTime.now().toIso8601String().replaceAll(':', '-');
 
     if (format == WallpaperExportFormat.jpeg) {

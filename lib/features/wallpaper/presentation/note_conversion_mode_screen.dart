@@ -4,15 +4,18 @@ import 'package:go_router/go_router.dart';
 import 'package:marginalia/core/database/app_database.dart';
 import 'package:marginalia/core/theme/botanical_decorations.dart';
 import 'package:marginalia/core/theme/theme_provider.dart';
+import 'package:marginalia/features/attachments/data/attachments_repository.dart';
+import 'package:marginalia/features/connections/data/connections_repository.dart';
 import 'package:marginalia/features/journal/data/journal_repository.dart';
 import 'package:marginalia/features/journal/data/note_customization_repository.dart';
+import 'package:marginalia/features/wallpaper/data/wallpaper_project_repository.dart';
 import 'package:marginalia/features/wallpaper/domain/composition_models.dart';
 import 'package:marginalia/features/wallpaper/domain/note_to_composition_converter.dart';
 
 /// Lets the user choose how an existing Aurelia note is converted into a wallpaper:
 /// 1. Preserve Note Appearance
 /// 2. Customise as Wallpaper
-/// 3. Keep Original Note Layout (with Scale/Crop/Section options for long notes)
+/// 3. Keep Original Note Layout (with Scale/Crop/Section/Multi-page options for long notes)
 class NoteConversionModeScreen extends ConsumerStatefulWidget {
   const NoteConversionModeScreen({super.key, required this.noteId});
 
@@ -27,7 +30,10 @@ class _NoteConversionModeScreenState extends ConsumerState<NoteConversionModeScr
   Note? _note;
   NoteAppearance? _appearance;
   NoteTypography? _typography;
+  List<Attachment> _attachments = const [];
+  List<Annotation> _annotations = const [];
   bool _loading = true;
+  bool _creatingPages = false;
 
   LayoutFitMode _fitMode = LayoutFitMode.scaleToFit;
   int _sectionIndex = 0;
@@ -46,11 +52,21 @@ class _NoteConversionModeScreenState extends ConsumerState<NoteConversionModeScr
     final typo = await ref
         .read(noteCustomizationRepositoryProvider)
         .getTypography(widget.noteId);
+    final attachments = await ref
+        .read(attachmentsRepositoryProvider)
+        .watchAttachmentsForNote(widget.noteId)
+        .first;
+    final annotations = await ref
+        .read(connectionsRepositoryProvider)
+        .watchAnnotationsForNote(widget.noteId)
+        .first;
     if (mounted) {
       setState(() {
         _note = note;
         _appearance = app;
         _typography = typo;
+        _attachments = attachments;
+        _annotations = annotations;
         _loading = false;
       });
     }
@@ -59,15 +75,50 @@ class _NoteConversionModeScreenState extends ConsumerState<NoteConversionModeScr
   void _openMode(NoteConversionMode mode) {
     final note = _note;
     if (note == null) return;
+    final theme = ref.read(themeProvider).activeTheme;
     final comp = NoteToCompositionConverter.convert(
       note: note,
       appearance: _appearance,
       typography: _typography,
+      theme: theme,
+      attachments: _attachments,
+      annotations: _annotations,
       mode: mode,
       fitMode: _fitMode,
       sectionIndex: _sectionIndex,
     );
     context.push('/wallpaper-studio/editor', extra: comp);
+  }
+
+  Future<void> _createAllSectionPages() async {
+    final note = _note;
+    if (note == null || _creatingPages) return;
+    setState(() => _creatingPages = true);
+    try {
+      final theme = ref.read(themeProvider).activeTheme;
+      final pages = NoteToCompositionConverter.convertAllSections(
+        note: note,
+        appearance: _appearance,
+        typography: _typography,
+        theme: theme,
+        attachments: _attachments,
+        annotations: _annotations,
+      );
+      final repo = ref.read(wallpaperProjectRepositoryProvider);
+      for (final page in pages) {
+        await repo.saveProject(page);
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Created ${pages.length} editable wallpaper pages'),
+          ),
+        );
+        context.push('/wallpaper-studio/editor', extra: pages.first);
+      }
+    } finally {
+      if (mounted) setState(() => _creatingPages = false);
+    }
   }
 
   @override
@@ -116,7 +167,7 @@ class _NoteConversionModeScreenState extends ConsumerState<NoteConversionModeScr
             title: 'Preserve Note Appearance',
             description: 'Keep the original look of your note.',
             detail:
-                'Retains your background image, paper colour, fonts, text colours, and spacing—without any app toolbars.',
+                'Retains your active theme, background image & filters, fonts, sizes, weights, rich text, cover, attachments, and annotations — without any app toolbars.',
             onTap: () => _openMode(NoteConversionMode.preserveAppearance),
           ),
           const SizedBox(height: 12),
@@ -127,7 +178,7 @@ class _NoteConversionModeScreenState extends ConsumerState<NoteConversionModeScr
             title: 'Customise as Wallpaper',
             description: 'Turn your note into a creative composition.',
             detail:
-                'Splits title, date, quotations, and paragraphs into independently movable layers with full Story tools.',
+                'Imports title, date, every heading, quotation, paragraph, and photo as independently movable Story layers.',
             onTap: () => _openMode(NoteConversionMode.customise),
           ),
           const SizedBox(height: 12),
@@ -190,13 +241,14 @@ class _NoteConversionModeScreenState extends ConsumerState<NoteConversionModeScr
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'This note is longer than a single wallpaper screen (${sections.length} sections). Choose Scale to Fit or pick a section below:',
+                          'This note exceeds a single wallpaper screen (${sections.length} sections). Choose Scale to Fit, Crop, pick a section, or generate all ${sections.length} pages:',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                         if (_fitMode == LayoutFitMode.section) ...[
                           const SizedBox(height: 8),
                           Wrap(
                             spacing: 6,
+                            runSpacing: 6,
                             children: List.generate(sections.length, (i) {
                               return ChoiceChip(
                                 label: Text('Section ${i + 1}'),
@@ -211,12 +263,22 @@ class _NoteConversionModeScreenState extends ConsumerState<NoteConversionModeScr
                   ),
                 ],
                 const SizedBox(height: 10),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: FilledButton.tonal(
-                    onPressed: () => _openMode(NoteConversionMode.keepLayout),
-                    child: const Text('Open with Original Layout'),
-                  ),
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    if (isLong)
+                      OutlinedButton.icon(
+                        onPressed: _creatingPages ? null : _createAllSectionPages,
+                        icon: const Icon(Icons.collections_bookmark_outlined, size: 16),
+                        label: Text('Create All ${sections.length} Pages'),
+                      ),
+                    FilledButton.tonal(
+                      onPressed: () => _openMode(NoteConversionMode.keepLayout),
+                      child: const Text('Open with Original Layout'),
+                    ),
+                  ],
                 ),
               ],
             ),

@@ -79,6 +79,7 @@ void main() {
         snapToCenter: false,
         snapToCanvas: false,
         snapToElements: false,
+        snapToEqualSpacing: false,
         snapToGrid: false,
       ),
     );
@@ -100,7 +101,10 @@ void main() {
     expect(c.composition.elements[1].y, closeTo(0.3, 0.001));
 
     c.alignLeft();
-    expect(c.selectedElement?.x, closeTo(0.14, 0.001));
+    expect(
+      c.selectedElement?.x,
+      closeTo(GridAlignmentEngine.canvasMargin + c.selectedElement!.width / 2, 0.001),
+    );
 
     c.dispose();
   });
