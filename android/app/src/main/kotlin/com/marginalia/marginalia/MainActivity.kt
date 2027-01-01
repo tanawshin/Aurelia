@@ -1,12 +1,18 @@
 package com.marginalia.marginalia
 
 import android.app.WallpaperManager
+import android.content.ContentValues
 import android.graphics.BitmapFactory
+import android.media.MediaScannerConnection
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 
 class MainActivity : FlutterActivity() {
     private val channelName = "com.aurelia/wallpaper"
@@ -16,33 +22,154 @@ class MainActivity : FlutterActivity() {
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
-                if (call.method == "setWallpaper") {
-                    val filePath = call.argument<String>("filePath")
-                    val target = call.argument<String>("target") ?: "both"
-                    if (filePath.isNullOrEmpty() || !File(filePath).exists()) {
-                        result.error("INVALID_FILE", "Wallpaper file not found", null)
-                        return@setMethodCallHandler
-                    }
-                    try {
-                        val bitmap = BitmapFactory.decodeFile(filePath)
-                        val wm = WallpaperManager.getInstance(applicationContext)
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                            val flags = when (target) {
-                                "home" -> WallpaperManager.FLAG_SYSTEM
-                                "lock" -> WallpaperManager.FLAG_LOCK
-                                else -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
-                            }
-                            wm.setBitmap(bitmap, null, true, flags)
-                        } else {
-                            wm.setBitmap(bitmap)
+                when (call.method) {
+                    "saveToGallery" -> {
+                        val filePath = call.argument<String>("filePath")
+                        val displayName = call.argument<String>("displayName")
+                        val mimeType = call.argument<String>("mimeType") ?: "image/png"
+
+                        if (filePath.isNullOrEmpty() || displayName.isNullOrEmpty()) {
+                            result.error("INVALID_ARGS", "Missing wallpaper file path or name", null)
+                            return@setMethodCallHandler
                         }
-                        result.success(true)
-                    } catch (e: Exception) {
-                        result.error("WALLPAPER_ERROR", e.localizedMessage, null)
+                        val sourceFile = File(filePath)
+                        if (!sourceFile.exists() || sourceFile.length() == 0L) {
+                            result.error("INVALID_FILE", "Rendered wallpaper file is missing or empty", null)
+                            return@setMethodCallHandler
+                        }
+
+                        Thread {
+                            try {
+                                val response = saveImageToPictures(sourceFile, displayName, mimeType)
+                                runOnUiThread { result.success(response) }
+                            } catch (e: Exception) {
+                                runOnUiThread {
+                                    result.error(
+                                        "SAVE_ERROR",
+                                        e.localizedMessage ?: "Failed to save wallpaper to Pictures/Aurelia",
+                                        null
+                                    )
+                                }
+                            }
+                        }.start()
                     }
-                } else {
-                    result.notImplemented()
+
+                    "setWallpaper" -> {
+                        val filePath = call.argument<String>("filePath")
+                        val target = call.argument<String>("target") ?: "both"
+                        if (filePath.isNullOrEmpty() || !File(filePath).exists()) {
+                            result.error("INVALID_FILE", "Wallpaper file not found", null)
+                            return@setMethodCallHandler
+                        }
+
+                        Thread {
+                            var bitmap: android.graphics.Bitmap? = null
+                            try {
+                                bitmap = BitmapFactory.decodeFile(filePath)
+                                if (bitmap == null) {
+                                    runOnUiThread {
+                                        result.error("DECODE_ERROR", "Could not decode wallpaper image", null)
+                                    }
+                                    return@Thread
+                                }
+                                val wm = WallpaperManager.getInstance(applicationContext)
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                                    val flags = when (target) {
+                                        "home" -> WallpaperManager.FLAG_SYSTEM
+                                        "lock" -> WallpaperManager.FLAG_LOCK
+                                        else -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
+                                    }
+                                    wm.setBitmap(bitmap, null, true, flags)
+                                } else {
+                                    wm.setBitmap(bitmap)
+                                }
+                                runOnUiThread { result.success(true) }
+                            } catch (e: Exception) {
+                                runOnUiThread {
+                                    result.error(
+                                        "WALLPAPER_ERROR",
+                                        e.localizedMessage ?: "Failed to apply wallpaper",
+                                        null
+                                    )
+                                }
+                            } finally {
+                                bitmap?.recycle()
+                            }
+                        }.start()
+                    }
+
+                    else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun saveImageToPictures(
+        sourceFile: File,
+        displayName: String,
+        mimeType: String
+    ): Map<String, Any> {
+        val resolver = applicationContext.contentResolver
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
+                put(MediaStore.Images.Media.MIME_TYPE, mimeType)
+                put(
+                    MediaStore.Images.Media.RELATIVE_PATH,
+                    "${Environment.DIRECTORY_PICTURES}/Aurelia"
+                )
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("Android MediaStore rejected image insert")
+
+            try {
+                resolver.openOutputStream(uri)?.use { outStream ->
+                    FileInputStream(sourceFile).use { inStream ->
+                        inStream.copyTo(outStream)
+                    }
+                    outStream.flush()
+                } ?: throw IllegalStateException("Could not open MediaStore output stream")
+
+                val doneValues = ContentValues().apply {
+                    put(MediaStore.Images.Media.IS_PENDING, 0)
+                }
+                resolver.update(uri, doneValues, null, null)
+                return mapOf(
+                    "saved" to true,
+                    "location" to "Pictures/Aurelia/$displayName",
+                    "uri" to uri.toString()
+                )
+            } catch (e: Exception) {
+                resolver.delete(uri, null, null)
+                throw e
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            val picturesDir = Environment.getExternalStoragePublicDirectory(
+                Environment.DIRECTORY_PICTURES
+            )
+            val aureliaDir = File(picturesDir, "Aurelia")
+            if (!aureliaDir.exists() && !aureliaDir.mkdirs()) {
+                throw IllegalStateException("Could not create Pictures/Aurelia folder")
+            }
+            val destFile = File(aureliaDir, displayName)
+            FileInputStream(sourceFile).use { inStream ->
+                FileOutputStream(destFile).use { outStream ->
+                    inStream.copyTo(outStream)
+                    outStream.flush()
+                }
+            }
+            MediaScannerConnection.scanFile(
+                applicationContext,
+                arrayOf(destFile.absolutePath),
+                arrayOf(mimeType),
+                null
+            )
+            return mapOf(
+                "saved" to true,
+                "location" to "Pictures/Aurelia/$displayName",
+                "uri" to destFile.absolutePath
+            )
+        }
     }
 }

@@ -60,6 +60,7 @@ class MarginaliaStorage {
       thumbnailsDir,
       backupsDir,
       recoveryDir,
+      wallpapersDir,
     ];
     for (final dir in dirs) {
       if (!await dir.exists()) {

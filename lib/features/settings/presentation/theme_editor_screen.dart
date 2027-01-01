@@ -38,7 +38,9 @@ class _ThemeEditorScreenState extends ConsumerState<ThemeEditorScreen> {
     Color(0xFFD9A6A0),
     Color(0xFF8B7058),
     Color(0xFF403E34),
+    Color(0xFF6B675B),
     Color(0xFFEDE8DC),
+    Color(0xFFB5B0A3),
     Color(0xFF33271E),
     Color(0xFF6B8062),
   ];
@@ -64,7 +66,8 @@ class _ThemeEditorScreenState extends ConsumerState<ThemeEditorScreen> {
   }
 
   Future<void> _pickBackgroundImage() async {
-    final picked = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 85);
+    final picked =
+        await _picker.pickImage(source: ImageSource.gallery, imageQuality: 85);
     if (picked == null) return;
     final stored = await ref
         .read(attachmentsRepositoryProvider)
@@ -79,170 +82,421 @@ class _ThemeEditorScreenState extends ConsumerState<ThemeEditorScreen> {
     if (mounted) context.pop();
   }
 
+  void _toggleDarkMode(bool isDark) {
+    setState(() {
+      var next = _draft.copyWith(isDark: isDark);
+      // If user hasn't customized away from the opposite built-in default surface/text,
+      // adapt those defaults so switching Light <-> Dark immediately stays readable.
+      if (isDark &&
+          _draft.primaryBg == MarginaliaThemeData.cottagecore.primaryBg &&
+          _draft.primaryText == MarginaliaThemeData.cottagecore.primaryText) {
+        next = next.copyWith(
+          primaryBg: MarginaliaThemeData.darkCottagecore.primaryBg,
+          secondaryBg: MarginaliaThemeData.darkCottagecore.secondaryBg,
+          cardBg: MarginaliaThemeData.darkCottagecore.cardBg,
+          primaryText: MarginaliaThemeData.darkCottagecore.primaryText,
+          secondaryText: MarginaliaThemeData.darkCottagecore.secondaryText,
+          borderColor: MarginaliaThemeData.darkCottagecore.borderColor,
+          highlightColor: MarginaliaThemeData.darkCottagecore.highlightColor,
+        );
+      } else if (!isDark &&
+          _draft.primaryBg == MarginaliaThemeData.darkCottagecore.primaryBg &&
+          _draft.primaryText == MarginaliaThemeData.darkCottagecore.primaryText) {
+        next = next.copyWith(
+          primaryBg: MarginaliaThemeData.cottagecore.primaryBg,
+          secondaryBg: MarginaliaThemeData.cottagecore.secondaryBg,
+          cardBg: MarginaliaThemeData.cottagecore.cardBg,
+          primaryText: MarginaliaThemeData.cottagecore.primaryText,
+          secondaryText: MarginaliaThemeData.cottagecore.secondaryText,
+          borderColor: MarginaliaThemeData.cottagecore.borderColor,
+          highlightColor: MarginaliaThemeData.cottagecore.highlightColor,
+        );
+      }
+      _draft = next;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: _draft.primaryBg,
-      appBar: AppBar(
-        backgroundColor: _draft.primaryBg,
-        foregroundColor: _draft.primaryText,
-        title: const Text('Theme Studio'),
-        actions: [
-          FilledButton(
-            onPressed: _save,
-            style: FilledButton.styleFrom(backgroundColor: _draft.primaryAccent),
-            child: const Text('Save'),
-          ),
-          const SizedBox(width: 12),
-        ],
-      ),
-      body: ThemedBackgroundSurface(
-        theme: _draft,
-        child: ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            // Live Preview Card
-            PaperCard(
-              theme: _draft,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Preview — ${_nameController.text.isEmpty ? 'Custom Theme' : _nameController.text}',
-                    style: TextStyle(
-                      fontFamily: _draft.fontFamilyHeading,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w600,
-                      color: _draft.primaryText,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Write first. Organise later. Rediscover always.',
-                    style: TextStyle(
-                      fontFamily: _draft.fontFamilyBody,
-                      fontSize: 14,
-                      color: _draft.secondaryText,
-                    ),
-                  ),
-                ],
+    // Separate Theme Studio's own UI chrome from the custom palette being edited
+    // so an incomplete or low-contrast draft NEVER makes Theme Studio unreadable.
+    final shellTheme = _draft.isDark
+        ? MarginaliaThemeData.darkCottagecore
+        : MarginaliaThemeData.cottagecore;
+    final shellMaterial = shellTheme.toMaterialTheme();
+
+    // High-contrast sage Save button (WCAG AA >= 4.5:1 in both Light and Dark mode)
+    final saveBg = _draft.isDark
+        ? const Color(0xFF8FA683)
+        : const Color(0xFF5F7255);
+    final saveFg = _draft.isDark
+        ? const Color(0xFF1A201B)
+        : const Color(0xFFFFFDF6);
+
+    final previewHeadingContrast =
+        MarginaliaThemeData.contrastRatio(_draft.primaryText, _draft.cardBg);
+    final previewTaglineContrast =
+        MarginaliaThemeData.contrastRatio(_draft.secondaryText, _draft.cardBg);
+    final lowPreviewContrast =
+        previewHeadingContrast < 4.5 || previewTaglineContrast < 4.5;
+
+    return Theme(
+      data: shellMaterial,
+      child: Builder(
+        builder: (context) {
+          final textTheme = Theme.of(context).textTheme;
+          return Scaffold(
+            backgroundColor: shellTheme.primaryBg,
+            appBar: AppBar(
+              backgroundColor: shellTheme.primaryBg,
+              foregroundColor: shellTheme.primaryText,
+              iconTheme: IconThemeData(color: shellTheme.primaryText),
+              title: Text(
+                'Theme Studio',
+                style: textTheme.headlineSmall?.copyWith(
+                  color: shellTheme.primaryText,
+                ),
               ),
-            ),
-            const SizedBox(height: 16),
-
-            TextField(
-              controller: _nameController,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(labelText: 'Theme Name'),
-            ),
-            const SizedBox(height: 12),
-
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Dark Mode'),
-              value: _draft.isDark,
-              onChanged: (v) => setState(() => _draft = _draft.copyWith(isDark: v)),
-            ),
-
-            _ColorRow(
-              label: 'Primary Background',
-              current: _draft.primaryBg,
-              swatches: _paletteSwatches,
-              onPick: (c) => setState(() => _draft = _draft.copyWith(primaryBg: c)),
-            ),
-            _ColorRow(
-              label: 'Card Background',
-              current: _draft.cardBg,
-              swatches: _paletteSwatches,
-              onPick: (c) => setState(() => _draft = _draft.copyWith(cardBg: c)),
-            ),
-            _ColorRow(
-              label: 'Primary Accent',
-              current: _draft.primaryAccent,
-              swatches: _paletteSwatches,
-              onPick: (c) => setState(() => _draft = _draft.copyWith(primaryAccent: c)),
-            ),
-            _ColorRow(
-              label: 'Secondary Accent',
-              current: _draft.secondaryAccent,
-              swatches: _paletteSwatches,
-              onPick: (c) => setState(() => _draft = _draft.copyWith(secondaryAccent: c)),
-            ),
-            _ColorRow(
-              label: 'Primary Text',
-              current: _draft.primaryText,
-              swatches: _paletteSwatches,
-              onPick: (c) => setState(() => _draft = _draft.copyWith(primaryText: c)),
-            ),
-
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              initialValue: _draft.fontFamilyHeading,
-              decoration: const InputDecoration(labelText: 'Heading Typography'),
-              items: const [
-                DropdownMenuItem(value: 'serif', child: Text('Serif (Editorial)')),
-                DropdownMenuItem(value: 'sans-serif', child: Text('Sans-Serif (Clean)')),
-                DropdownMenuItem(value: 'cursive', child: Text('Handwritten (Journal)')),
-              ],
-              onChanged: (v) {
-                if (v != null) {
-                  setState(() => _draft = _draft.copyWith(fontFamilyHeading: v));
-                }
-              },
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              initialValue: _draft.fontFamilyBody,
-              decoration: const InputDecoration(labelText: 'Body Typography'),
-              items: const [
-                DropdownMenuItem(value: 'sans-serif', child: Text('Sans-Serif (Readable)')),
-                DropdownMenuItem(value: 'serif', child: Text('Serif (Bookish)')),
-              ],
-              onChanged: (v) {
-                if (v != null) {
-                  setState(() => _draft = _draft.copyWith(fontFamilyBody: v));
-                }
-              },
-            ),
-
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _pickBackgroundImage,
-                    icon: const Icon(Icons.wallpaper_rounded, size: 18),
-                    label: const Text('Background Image'),
+              actions: [
+                FilledButton(
+                  onPressed: _save,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: saveBg,
+                    foregroundColor: saveFg,
+                  ),
+                  child: const Text(
+                    'Save',
+                    style: TextStyle(fontWeight: FontWeight.w600),
                   ),
                 ),
-                if (_draft.backgroundImagePath != null) ...[
-                  const SizedBox(width: 8),
-                  IconButton(
-                    tooltip: 'Remove background image',
-                    onPressed: () => setState(
-                      () => _draft = _draft.copyWith(clearBackgroundImage: true),
+                const SizedBox(width: 12),
+              ],
+            ),
+            body: ListView(
+              padding: const EdgeInsets.all(20),
+              children: [
+                // Live Preview Card (renders the user's actual _draft theme faithfully)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: ThemedBackgroundSurface(
+                    theme: _draft,
+                    child: Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: PaperCard(
+                        theme: _draft,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Preview — ${_nameController.text.isEmpty ? 'Custom Theme' : _nameController.text}',
+                              style: TextStyle(
+                                fontFamily: _draft.fontFamilyHeading,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w600,
+                                color: _draft.primaryText,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Write first. Organise later. Rediscover always.',
+                              style: TextStyle(
+                                fontFamily: _draft.fontFamilyBody,
+                                fontSize: 14,
+                                color: _draft.secondaryText,
+                              ),
+                            ),
+                            if (lowPreviewContrast) ...[
+                              const SizedBox(height: 10),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: shellTheme.secondaryBg,
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: shellTheme.borderColor,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.contrast_rounded,
+                                      size: 14,
+                                      color: shellTheme.warmBrown,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Flexible(
+                                      child: Text(
+                                        'Low text contrast — Aurelia will auto-adjust readability when applied.',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: shellTheme.primaryText,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
                     ),
-                    icon: const Icon(Icons.delete_outline),
+                  ),
+                ),
+                const SizedBox(height: 18),
+
+                // Theme Name field with dedicated non-colliding label above the input
+                Text(
+                  'Theme Name',
+                  style: textTheme.labelLarge?.copyWith(
+                    color: shellTheme.primaryText,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                TextField(
+                  controller: _nameController,
+                  onChanged: (_) => setState(() {}),
+                  style: TextStyle(
+                    color: shellTheme.primaryText,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
+                  ),
+                  cursorColor: shellTheme.primaryAccent,
+                  decoration: InputDecoration(
+                    hintText: 'Enter theme name',
+                    hintStyle: TextStyle(color: shellTheme.secondaryText),
+                    filled: true,
+                    fillColor: shellTheme.cardBg,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 14,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: shellTheme.borderColor),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: shellTheme.borderColor),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(
+                        color: saveBg,
+                        width: 1.6,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    'Dark Mode',
+                    style: textTheme.titleMedium?.copyWith(
+                      color: shellTheme.primaryText,
+                    ),
+                  ),
+                  subtitle: Text(
+                    'Use dark surface styling for this theme',
+                    style: textTheme.bodySmall?.copyWith(
+                      color: shellTheme.secondaryText,
+                    ),
+                  ),
+                  value: _draft.isDark,
+                  onChanged: _toggleDarkMode,
+                ),
+
+                _ColorRow(
+                  label: 'Primary Background',
+                  labelColor: shellTheme.primaryText,
+                  selectedRingColor: shellTheme.primaryText,
+                  unselectedRingColor: shellTheme.borderColor,
+                  current: _draft.primaryBg,
+                  swatches: _paletteSwatches,
+                  onPick: (c) =>
+                      setState(() => _draft = _draft.copyWith(primaryBg: c)),
+                ),
+                _ColorRow(
+                  label: 'Card Background',
+                  labelColor: shellTheme.primaryText,
+                  selectedRingColor: shellTheme.primaryText,
+                  unselectedRingColor: shellTheme.borderColor,
+                  current: _draft.cardBg,
+                  swatches: _paletteSwatches,
+                  onPick: (c) =>
+                      setState(() => _draft = _draft.copyWith(cardBg: c)),
+                ),
+                _ColorRow(
+                  label: 'Primary Accent',
+                  labelColor: shellTheme.primaryText,
+                  selectedRingColor: shellTheme.primaryText,
+                  unselectedRingColor: shellTheme.borderColor,
+                  current: _draft.primaryAccent,
+                  swatches: _paletteSwatches,
+                  onPick: (c) => setState(
+                      () => _draft = _draft.copyWith(primaryAccent: c)),
+                ),
+                _ColorRow(
+                  label: 'Secondary Accent',
+                  labelColor: shellTheme.primaryText,
+                  selectedRingColor: shellTheme.primaryText,
+                  unselectedRingColor: shellTheme.borderColor,
+                  current: _draft.secondaryAccent,
+                  swatches: _paletteSwatches,
+                  onPick: (c) => setState(
+                      () => _draft = _draft.copyWith(secondaryAccent: c)),
+                ),
+                _ColorRow(
+                  label: 'Primary Text',
+                  labelColor: shellTheme.primaryText,
+                  selectedRingColor: shellTheme.primaryText,
+                  unselectedRingColor: shellTheme.borderColor,
+                  current: _draft.primaryText,
+                  swatches: _paletteSwatches,
+                  onPick: (c) =>
+                      setState(() => _draft = _draft.copyWith(primaryText: c)),
+                ),
+                _ColorRow(
+                  label: 'Secondary Text',
+                  labelColor: shellTheme.primaryText,
+                  selectedRingColor: shellTheme.primaryText,
+                  unselectedRingColor: shellTheme.borderColor,
+                  current: _draft.secondaryText,
+                  swatches: _paletteSwatches,
+                  onPick: (c) => setState(
+                      () => _draft = _draft.copyWith(secondaryText: c)),
+                ),
+
+                const SizedBox(height: 16),
+                Text(
+                  'Heading Typography',
+                  style: textTheme.labelLarge?.copyWith(
+                    color: shellTheme.primaryText,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                DropdownButtonFormField<String>(
+                  initialValue: _draft.fontFamilyHeading,
+                  dropdownColor: shellTheme.cardBg,
+                  style: TextStyle(color: shellTheme.primaryText, fontSize: 15),
+                  iconEnabledColor: shellTheme.primaryText,
+                  decoration: InputDecoration(
+                    filled: true,
+                    fillColor: shellTheme.cardBg,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                        value: 'serif', child: Text('Serif (Editorial)')),
+                    DropdownMenuItem(
+                        value: 'sans-serif',
+                        child: Text('Sans-Serif (Clean)')),
+                    DropdownMenuItem(
+                        value: 'cursive',
+                        child: Text('Handwritten (Journal)')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) {
+                      setState(
+                          () => _draft = _draft.copyWith(fontFamilyHeading: v));
+                    }
+                  },
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Body Typography',
+                  style: textTheme.labelLarge?.copyWith(
+                    color: shellTheme.primaryText,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                DropdownButtonFormField<String>(
+                  initialValue: _draft.fontFamilyBody,
+                  dropdownColor: shellTheme.cardBg,
+                  style: TextStyle(color: shellTheme.primaryText, fontSize: 15),
+                  iconEnabledColor: shellTheme.primaryText,
+                  decoration: InputDecoration(
+                    filled: true,
+                    fillColor: shellTheme.cardBg,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                        value: 'sans-serif',
+                        child: Text('Sans-Serif (Readable)')),
+                    DropdownMenuItem(
+                        value: 'serif', child: Text('Serif (Bookish)')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) {
+                      setState(
+                          () => _draft = _draft.copyWith(fontFamilyBody: v));
+                    }
+                  },
+                ),
+
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _pickBackgroundImage,
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: shellTheme.primaryText,
+                          side: BorderSide(color: shellTheme.borderColor),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                        ),
+                        icon: const Icon(Icons.wallpaper_rounded, size: 18),
+                        label: const Text('Background Image'),
+                      ),
+                    ),
+                    if (_draft.backgroundImagePath != null) ...[
+                      const SizedBox(width: 8),
+                      IconButton(
+                        tooltip: 'Remove background image',
+                        color: shellTheme.primaryText,
+                        onPressed: () => setState(
+                          () => _draft =
+                              _draft.copyWith(clearBackgroundImage: true),
+                        ),
+                        icon: const Icon(Icons.delete_outline),
+                      ),
+                    ],
+                  ],
+                ),
+                if (_draft.backgroundImagePath != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    'Background Opacity (${(_draft.backgroundOpacity * 100).round()}%)',
+                    style: textTheme.labelLarge?.copyWith(
+                      color: shellTheme.primaryText,
+                    ),
+                  ),
+                  Slider(
+                    value: _draft.backgroundOpacity.clamp(0.05, 0.85),
+                    min: 0.05,
+                    max: 0.85,
+                    activeColor: saveBg,
+                    onChanged: (v) => setState(
+                        () => _draft = _draft.copyWith(backgroundOpacity: v)),
                   ),
                 ],
               ],
             ),
-            if (_draft.backgroundImagePath != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                'Background Opacity (${(_draft.backgroundOpacity * 100).round()}%)',
-                style: Theme.of(context).textTheme.labelMedium,
-              ),
-              Slider(
-                value: _draft.backgroundOpacity.clamp(0.05, 0.85),
-                min: 0.05,
-                max: 0.85,
-                onChanged: (v) =>
-                    setState(() => _draft = _draft.copyWith(backgroundOpacity: v)),
-              ),
-            ],
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -251,12 +505,18 @@ class _ThemeEditorScreenState extends ConsumerState<ThemeEditorScreen> {
 class _ColorRow extends StatelessWidget {
   const _ColorRow({
     required this.label,
+    required this.labelColor,
+    required this.selectedRingColor,
+    required this.unselectedRingColor,
     required this.current,
     required this.swatches,
     required this.onPick,
   });
 
   final String label;
+  final Color labelColor;
+  final Color selectedRingColor;
+  final Color unselectedRingColor;
   final Color current;
   final List<Color> swatches;
   final ValueChanged<Color> onPick;
@@ -264,14 +524,19 @@ class _ColorRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.only(top: 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: Theme.of(context).textTheme.labelLarge),
+          Text(
+            label,
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  color: labelColor,
+                ),
+          ),
           const SizedBox(height: 6),
           SizedBox(
-            height: 34,
+            height: 36,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: swatches.length,
@@ -282,16 +547,24 @@ class _ColorRow extends StatelessWidget {
                 return GestureDetector(
                   onTap: () => onPick(c),
                   child: Container(
-                    width: 30,
-                    height: 30,
+                    width: 32,
+                    height: 32,
                     decoration: BoxDecoration(
                       color: c,
                       shape: BoxShape.circle,
                       border: Border.all(
-                        color: selected ? Colors.black87 : Colors.black26,
-                        width: selected ? 2.5 : 1,
+                        color:
+                            selected ? selectedRingColor : unselectedRingColor,
+                        width: selected ? 2.5 : 1.2,
                       ),
                     ),
+                    child: selected
+                        ? Icon(
+                            Icons.check_rounded,
+                            size: 16,
+                            color: MarginaliaThemeData.bestInkFor(c),
+                          )
+                        : null,
                   ),
                 );
               },

@@ -45,7 +45,7 @@ class MarginaliaThemeData {
   final String? backgroundImagePath;
   final double backgroundOpacity;
 
-  /// Default Light Theme: Cottagecore (exact specification palette)
+  /// Default Light Theme: Cottagecore (exact specification palette with WCAG AA secondary text)
   static const cottagecore = MarginaliaThemeData(
     id: 'cottagecore',
     name: 'Cottagecore',
@@ -59,7 +59,7 @@ class MarginaliaThemeData {
     mutedPink: Color(0xFFD9A6A0),
     warmBrown: Color(0xFF8B7058),
     primaryText: Color(0xFF403E34),
-    secondaryText: Color(0xFF817D70),
+    secondaryText: Color(0xFF6B675B),
     borderColor: Color(0xFFDDD8C9),
     highlightColor: Color(0xFFE9E2CB),
     fontFamilyHeading: 'serif',
@@ -80,7 +80,7 @@ class MarginaliaThemeData {
     mutedPink: Color(0xFFC48F89),
     warmBrown: Color(0xFFB39579),
     primaryText: Color(0xFFEDE8DC),
-    secondaryText: Color(0xFFA8A396),
+    secondaryText: Color(0xFFB5B0A3),
     borderColor: Color(0xFF39443A),
     highlightColor: Color(0xFF313B32),
     fontFamilyHeading: 'serif',
@@ -101,7 +101,7 @@ class MarginaliaThemeData {
     mutedPink: Color(0xFFC68B77),
     warmBrown: Color(0xFF5C3A21),
     primaryText: Color(0xFF33271E),
-    secondaryText: Color(0xFF6E5C4F),
+    secondaryText: Color(0xFF635246),
     borderColor: Color(0xFFD5C4A8),
     highlightColor: Color(0xFFE5D6BA),
     fontFamilyHeading: 'serif',
@@ -122,7 +122,7 @@ class MarginaliaThemeData {
     mutedPink: Color(0xFFC9A9A6),
     warmBrown: Color(0xFF7A6F64),
     primaryText: Color(0xFF262624),
-    secondaryText: Color(0xFF6F6E6A),
+    secondaryText: Color(0xFF5E5D59),
     borderColor: Color(0xFFE3E0D8),
     highlightColor: Color(0xFFECEAE3),
     fontFamilyHeading: 'serif',
@@ -135,6 +135,47 @@ class MarginaliaThemeData {
     vintageLibrary,
     minimalistPaper,
   ];
+
+  /// Computes the WCAG 2.1 contrast ratio (1.0 to 21.0) between two colors.
+  static double contrastRatio(Color a, Color b) {
+    final l1 = a.computeLuminance();
+    final l2 = b.computeLuminance();
+    final lighter = l1 > l2 ? l1 : l2;
+    final darker = l1 > l2 ? l2 : l1;
+    return (lighter + 0.05) / (darker + 0.05);
+  }
+
+  /// Picks whichever warm Cottagecore ink (soft ivory or deep charcoal) gives
+  /// stronger contrast against [background].
+  static Color bestInkFor(
+    Color background, {
+    Color lightInk = const Color(0xFFFFFDF6),
+    Color darkInk = const Color(0xFF26251F),
+  }) {
+    final lightRatio = contrastRatio(lightInk, background);
+    final darkRatio = contrastRatio(darkInk, background);
+    return lightRatio >= darkRatio ? lightInk : darkInk;
+  }
+
+  /// Guarantees that [foreground] achieves at least [minRatio] contrast against
+  /// [background] by gently blending toward [bestInkFor] only when needed.
+  static Color ensureReadable(
+    Color foreground,
+    Color background, {
+    double minRatio = 4.5,
+  }) {
+    if (contrastRatio(foreground, background) >= minRatio) {
+      return foreground;
+    }
+    final target = bestInkFor(background);
+    for (var step = 1; step <= 16; step++) {
+      final candidate = Color.lerp(foreground, target, step / 16.0)!;
+      if (contrastRatio(candidate, background) >= minRatio) {
+        return candidate;
+      }
+    }
+    return target;
+  }
 
   MarginaliaThemeData copyWith({
     String? id,
@@ -182,20 +223,39 @@ class MarginaliaThemeData {
     );
   }
 
-  /// Builds a Flutter [ThemeData] that applies Marginalia's visual identity consistently.
+  /// Builds a Flutter [ThemeData] with consistent, WCAG-verified semantic roles
+  /// (primary text, secondary text, disabled text, input text, button text).
   ThemeData toMaterialTheme() {
+    final effPrimaryText = ensureReadable(primaryText, primaryBg, minRatio: 4.5);
+    final effSecondaryText = ensureReadable(secondaryText, primaryBg, minRatio: 4.5);
+    final effDisabledText = effPrimaryText.withValues(alpha: 0.42);
+    final effOnPrimary = bestInkFor(
+      primaryAccent,
+      lightInk: const Color(0xFFFFFDF6),
+      darkInk: const Color(0xFF1F241D),
+    );
+    final effOnSecondary = bestInkFor(
+      secondaryAccent,
+      lightInk: const Color(0xFFFFFDF6),
+      darkInk: const Color(0xFF1F241D),
+    );
+    final effInputLabel = ensureReadable(secondaryText, cardBg, minRatio: 4.5);
+    final effFloatingLabel = ensureReadable(primaryText, primaryBg, minRatio: 4.5);
+    final effFocusBorder = ensureReadable(primaryAccent, primaryBg, minRatio: 3.0);
+
     final colorScheme = ColorScheme(
       brightness: isDark ? Brightness.dark : Brightness.light,
       primary: primaryAccent,
-      onPrimary: isDark ? const Color(0xFF1A201B) : const Color(0xFFFFFDF6),
+      onPrimary: effOnPrimary,
       secondary: secondaryAccent,
-      onSecondary: primaryText,
+      onSecondary: effOnSecondary,
       tertiary: mutedPink,
-      onTertiary: primaryText,
+      onTertiary: bestInkFor(mutedPink),
       error: const Color(0xFFB35C52),
       onError: Colors.white,
       surface: cardBg,
-      onSurface: primaryText,
+      onSurface: effPrimaryText,
+      onSurfaceVariant: effSecondaryText,
       surfaceContainerHighest: secondaryBg,
       outline: borderColor,
     );
@@ -205,7 +265,7 @@ class MarginaliaThemeData {
         fontFamily: fontFamilyHeading,
         fontSize: 30,
         fontWeight: FontWeight.w500,
-        color: primaryText,
+        color: effPrimaryText,
         letterSpacing: -0.3,
         height: 1.2,
       ),
@@ -213,59 +273,72 @@ class MarginaliaThemeData {
         fontFamily: fontFamilyHeading,
         fontSize: 24,
         fontWeight: FontWeight.w600,
-        color: primaryText,
+        color: effPrimaryText,
         height: 1.25,
       ),
       headlineSmall: TextStyle(
         fontFamily: fontFamilyHeading,
         fontSize: 20,
         fontWeight: FontWeight.w600,
-        color: primaryText,
+        color: effPrimaryText,
         height: 1.3,
       ),
       titleLarge: TextStyle(
         fontFamily: fontFamilyHeading,
         fontSize: 18,
         fontWeight: FontWeight.w600,
-        color: primaryText,
+        color: effPrimaryText,
         height: 1.3,
       ),
       titleMedium: TextStyle(
         fontFamily: fontFamilyBody,
         fontSize: 15,
         fontWeight: FontWeight.w600,
-        color: primaryText,
+        color: effPrimaryText,
+      ),
+      titleSmall: TextStyle(
+        fontFamily: fontFamilyBody,
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        color: effPrimaryText,
       ),
       bodyLarge: TextStyle(
         fontFamily: fontFamilyBody,
         fontSize: 16,
-        color: primaryText,
+        color: effPrimaryText,
         height: 1.6,
       ),
       bodyMedium: TextStyle(
         fontFamily: fontFamilyBody,
         fontSize: 14,
-        color: primaryText,
+        color: effPrimaryText,
         height: 1.5,
       ),
       bodySmall: TextStyle(
         fontFamily: fontFamilyBody,
         fontSize: 12,
-        color: secondaryText,
+        color: effSecondaryText,
         height: 1.4,
       ),
       labelLarge: TextStyle(
         fontFamily: fontFamilyBody,
         fontSize: 13,
         fontWeight: FontWeight.w600,
-        color: primaryText,
+        color: effPrimaryText,
+        letterSpacing: 0.2,
+      ),
+      labelMedium: TextStyle(
+        fontFamily: fontFamilyBody,
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+        color: effSecondaryText,
         letterSpacing: 0.2,
       ),
       labelSmall: TextStyle(
         fontFamily: fontFamilyBody,
         fontSize: 11,
         fontWeight: FontWeight.w500,
-        color: secondaryText,
+        color: effSecondaryText,
         letterSpacing: 0.4,
       ),
     );
@@ -275,14 +348,58 @@ class MarginaliaThemeData {
       brightness: isDark ? Brightness.dark : Brightness.light,
       colorScheme: colorScheme,
       scaffoldBackgroundColor: primaryBg,
+      disabledColor: effDisabledText,
       textTheme: textTheme,
+      iconTheme: IconThemeData(color: effPrimaryText),
       appBarTheme: AppBarTheme(
         backgroundColor: primaryBg,
-        foregroundColor: primaryText,
+        foregroundColor: effPrimaryText,
+        iconTheme: IconThemeData(color: effPrimaryText),
+        actionsIconTheme: IconThemeData(color: effPrimaryText),
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
-        titleTextStyle: textTheme.headlineSmall,
+        titleTextStyle: textTheme.headlineSmall?.copyWith(color: effPrimaryText),
+      ),
+      listTileTheme: ListTileThemeData(
+        textColor: effPrimaryText,
+        iconColor: effPrimaryText,
+        subtitleTextStyle: textTheme.bodySmall,
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) return effDisabledText;
+          if (states.contains(WidgetState.selected)) return effOnPrimary;
+          return effSecondaryText;
+        }),
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return borderColor.withValues(alpha: 0.4);
+          }
+          if (states.contains(WidgetState.selected)) return primaryAccent;
+          return secondaryBg;
+        }),
+        trackOutlineColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return Colors.transparent;
+          return borderColor;
+        }),
+      ),
+      textSelectionTheme: TextSelectionThemeData(
+        cursorColor: effFocusBorder,
+        selectionColor: primaryAccent.withValues(alpha: 0.28),
+        selectionHandleColor: effFocusBorder,
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: primaryAccent,
+          foregroundColor: effOnPrimary,
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: effPrimaryText,
+          side: BorderSide(color: borderColor),
+        ),
       ),
       cardTheme: CardThemeData(
         color: cardBg,
@@ -300,14 +417,21 @@ class MarginaliaThemeData {
       ),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
         backgroundColor: primaryAccent,
-        foregroundColor: isDark ? const Color(0xFF1A201B) : const Color(0xFFFFFDF6),
+        foregroundColor: effOnPrimary,
         elevation: 2,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: cardBg,
-        hintStyle: TextStyle(color: secondaryText, fontFamily: fontFamilyBody),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        hintStyle: TextStyle(color: effInputLabel, fontFamily: fontFamilyBody),
+        labelStyle: TextStyle(color: effInputLabel, fontFamily: fontFamilyBody),
+        floatingLabelStyle: TextStyle(
+          color: effFloatingLabel,
+          fontFamily: fontFamilyBody,
+          fontWeight: FontWeight.w600,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide(color: borderColor),
@@ -318,7 +442,7 @@ class MarginaliaThemeData {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: primaryAccent, width: 1.5),
+          borderSide: BorderSide(color: effFocusBorder, width: 1.5),
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
@@ -331,13 +455,13 @@ class MarginaliaThemeData {
             fontFamily: fontFamilyBody,
             fontSize: 11,
             fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-            color: selected ? primaryAccent : secondaryText,
+            color: selected ? effFocusBorder : effSecondaryText,
           );
         }),
         iconTheme: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return IconThemeData(
-            color: selected ? primaryAccent : secondaryText,
+            color: selected ? effFocusBorder : effSecondaryText,
             size: 22,
           );
         }),
@@ -346,7 +470,7 @@ class MarginaliaThemeData {
         backgroundColor: secondaryBg,
         selectedColor: highlightColor,
         side: BorderSide(color: borderColor),
-        labelStyle: TextStyle(color: primaryText, fontSize: 12),
+        labelStyle: TextStyle(color: effPrimaryText, fontSize: 12),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       ),
     );

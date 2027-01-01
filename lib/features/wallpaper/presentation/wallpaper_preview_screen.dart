@@ -28,7 +28,10 @@ class _WallpaperPreviewScreenState
   _PreviewOverlayMode _overlay = _PreviewOverlayMode.lockScreen;
   WallpaperExportFormat _format = WallpaperExportFormat.png;
   late WallpaperResolution _resolution;
-  bool _busy = false;
+  bool _saving = false;
+  bool _applying = false;
+
+  bool get _busy => _saving || _applying;
 
   @override
   void initState() {
@@ -56,20 +59,24 @@ class _WallpaperPreviewScreenState
   }
 
   Future<void> _saveToDevice() async {
-    setState(() => _busy = true);
+    if (_busy) return;
+    setState(() => _saving = true);
     try {
       final targetW = _resolvedTargetWidthPx(context);
-      final file = await AndroidWallpaperService.exportBoundaryToFile(
+      final saved = await AndroidWallpaperService.saveWallpaperToDevice(
         boundaryKey: _exportKey,
         storage: ref.read(storageProvider),
         targetWidthPx: targetW,
         format: _format,
       );
       if (mounted) {
+        final destination = saved.savedToGallery
+            ? 'Pictures/Aurelia'
+            : saved.localFile.uri.pathSegments.last;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Saved ${_format.name.toUpperCase()} (${targetW}px wide): ${file.uri.pathSegments.last}',
+              'Saved ${_format.name.toUpperCase()} (${saved.widthPx}px) to $destination',
             ),
           ),
         );
@@ -77,38 +84,44 @@ class _WallpaperPreviewScreenState
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Export failed: $e')),
+          SnackBar(content: Text('Could not save wallpaper: $e')),
         );
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _saving = false);
     }
   }
 
   Future<void> _applyWallpaper(WallpaperTarget target) async {
-    setState(() => _busy = true);
+    if (_busy) return;
+    setState(() => _applying = true);
     try {
       final targetW = _resolvedTargetWidthPx(context);
-      final file = await AndroidWallpaperService.exportBoundaryToFile(
+      final tempFile = await AndroidWallpaperService.exportTempWallpaperForApply(
         boundaryKey: _exportKey,
         storage: ref.read(storageProvider),
         targetWidthPx: targetW,
-        format: WallpaperExportFormat.png,
       );
-      final ok = await AndroidWallpaperService.setAsAndroidWallpaper(
-        file: file,
-        target: target,
-      );
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              ok
-                  ? 'Wallpaper applied to ${target.label}'
-                  : 'Android did not confirm wallpaper application',
-            ),
-          ),
+      try {
+        final ok = await AndroidWallpaperService.setAsAndroidWallpaper(
+          file: tempFile,
+          target: target,
         );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                ok
+                    ? 'Wallpaper applied to ${target.label}'
+                    : 'Android did not confirm wallpaper application',
+              ),
+            ),
+          );
+        }
+      } finally {
+        if (await tempFile.exists()) {
+          await tempFile.delete();
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -117,11 +130,18 @@ class _WallpaperPreviewScreenState
         );
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _applying = false);
     }
   }
 
   void _showApplySheet() {
+    if (_busy) return;
+    final preferredTarget = switch (_overlay) {
+      _PreviewOverlayMode.lockScreen => WallpaperTarget.lock,
+      _PreviewOverlayMode.homeScreen => WallpaperTarget.home,
+      _PreviewOverlayMode.none => WallpaperTarget.both,
+    };
+
     showModalBottomSheet<void>(
       context: context,
       builder: (ctx) => SafeArea(
@@ -130,12 +150,22 @@ class _WallpaperPreviewScreenState
           children: [
             const ListTile(
               title: Text('Set as Android Wallpaper'),
-              subtitle: Text('Only your composition is applied — no overlays or UI'),
+              subtitle:
+                  Text('Only your composition is applied — no overlays or UI'),
             ),
             for (final t in WallpaperTarget.values)
               ListTile(
-                leading: const Icon(Icons.wallpaper_rounded),
+                leading: Icon(
+                  t == WallpaperTarget.lock
+                      ? Icons.lock_outline_rounded
+                      : t == WallpaperTarget.home
+                          ? Icons.home_outlined
+                          : Icons.wallpaper_rounded,
+                ),
                 title: Text(t.label),
+                trailing: t == preferredTarget
+                    ? const Icon(Icons.check_circle_outline_rounded, size: 18)
+                    : null,
                 onTap: () {
                   Navigator.pop(ctx);
                   _applyWallpaper(t);
@@ -212,6 +242,7 @@ class _WallpaperPreviewScreenState
               child: Row(
                 children: [
                   IconButton.filledTonal(
+                    tooltip: 'Back to editor',
                     onPressed: () => Navigator.pop(context),
                     icon: const Icon(Icons.arrow_back_rounded),
                   ),
@@ -264,7 +295,8 @@ class _WallpaperPreviewScreenState
                             padding: const EdgeInsets.symmetric(horizontal: 8),
                             minimumSize: Size.zero,
                           ),
-                          child: const Text('Adjust', style: TextStyle(fontSize: 11)),
+                          child:
+                              const Text('Adjust', style: TextStyle(fontSize: 11)),
                         ),
                       ],
                     ),
@@ -272,74 +304,156 @@ class _WallpaperPreviewScreenState
                 ),
               ),
 
-            // Bottom export controls
+            // Bottom export controls: compact selectors + icon-only Save & Apply
             Positioned(
               left: 14,
               right: 14,
               bottom: 14,
               child: Container(
-                padding: const EdgeInsets.all(10),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.78),
+                  color: Colors.black.withValues(alpha: 0.80),
                   borderRadius: BorderRadius.circular(18),
                   border: Border.all(color: Colors.white12),
                 ),
                 child: Row(
                   children: [
-                    DropdownButton<WallpaperResolution>(
-                      value: _resolution,
-                      dropdownColor: Colors.grey.shade900,
-                      style: const TextStyle(color: Colors.white, fontSize: 12),
-                      underline: const SizedBox.shrink(),
-                      items: WallpaperResolution.values
-                          .map((r) => DropdownMenuItem(
-                                value: r,
-                                child: Text(r.label),
-                              ))
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) setState(() => _resolution = v);
-                      },
-                    ),
-                    const SizedBox(width: 4),
-                    DropdownButton<WallpaperExportFormat>(
-                      value: _format,
-                      dropdownColor: Colors.grey.shade900,
-                      style: const TextStyle(color: Colors.white, fontSize: 12),
-                      underline: const SizedBox.shrink(),
-                      items: const [
-                        DropdownMenuItem(
-                            value: WallpaperExportFormat.png, child: Text('PNG')),
-                        DropdownMenuItem(
-                            value: WallpaperExportFormat.jpeg,
-                            child: Text('JPEG')),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setState(() => _format = v);
-                      },
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: _busy ? null : _saveToDevice,
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.white12),
+                      ),
+                      child: DropdownButton<WallpaperResolution>(
+                        value: _resolution,
+                        isDense: true,
+                        dropdownColor: Colors.grey.shade900,
+                        iconEnabledColor: Colors.white70,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
                         ),
-                        icon: const Icon(Icons.download_rounded, size: 17),
-                        label: const Text('Save'),
+                        underline: const SizedBox.shrink(),
+                        items: WallpaperResolution.values
+                            .map((r) => DropdownMenuItem(
+                                  value: r,
+                                  child: Text(r.label),
+                                ))
+                            .toList(),
+                        onChanged: _busy
+                            ? null
+                            : (v) {
+                                if (v != null) setState(() => _resolution = v);
+                              },
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: _busy ? null : _showApplySheet,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: const Color(0xFF829477),
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.white12),
+                      ),
+                      child: DropdownButton<WallpaperExportFormat>(
+                        value: _format,
+                        isDense: true,
+                        dropdownColor: Colors.grey.shade900,
+                        iconEnabledColor: Colors.white70,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
                         ),
-                        icon: const Icon(Icons.wallpaper_rounded, size: 17),
-                        label: const Text('Apply'),
+                        underline: const SizedBox.shrink(),
+                        items: const [
+                          DropdownMenuItem(
+                            value: WallpaperExportFormat.png,
+                            child: Text('PNG'),
+                          ),
+                          DropdownMenuItem(
+                            value: WallpaperExportFormat.jpeg,
+                            child: Text('JPEG'),
+                          ),
+                        ],
+                        onChanged: _busy
+                            ? null
+                            : (v) {
+                                if (v != null) setState(() => _format = v);
+                              },
+                      ),
+                    ),
+                    const Spacer(),
+                    Semantics(
+                      button: true,
+                      label: 'Save wallpaper',
+                      child: Tooltip(
+                        message: 'Save wallpaper',
+                        child: SizedBox(
+                          width: 48,
+                          height: 44,
+                          child: OutlinedButton(
+                            key: const Key('wallpaper_save_button'),
+                            onPressed: _busy ? null : _saveToDevice,
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.white,
+                              backgroundColor:
+                                  Colors.white.withValues(alpha: 0.08),
+                              side: const BorderSide(color: Colors.white30),
+                              padding: EdgeInsets.zero,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            child: _saving
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Icon(Icons.download_rounded, size: 22),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Semantics(
+                      button: true,
+                      label: 'Apply wallpaper',
+                      child: Tooltip(
+                        message: 'Apply wallpaper',
+                        child: SizedBox(
+                          width: 48,
+                          height: 44,
+                          child: FilledButton(
+                            key: const Key('wallpaper_apply_button'),
+                            onPressed: _busy ? null : _showApplySheet,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: const Color(0xFF5F7255),
+                              foregroundColor: const Color(0xFFFFFDF6),
+                              padding: EdgeInsets.zero,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            child: _applying
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Color(0xFFFFFDF6),
+                                    ),
+                                  )
+                                : const Icon(Icons.wallpaper_rounded, size: 22),
+                          ),
+                        ),
                       ),
                     ),
                   ],
@@ -393,11 +507,15 @@ class _LockScreenGuide extends StatelessWidget {
                 Icon(Icons.notifications_none_rounded,
                     color: Colors.white.withValues(alpha: 0.72), size: 14),
                 const SizedBox(width: 8),
-                Text(
-                  'Notification preview area',
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: Colors.white.withValues(alpha: 0.72),
+                Expanded(
+                  child: Text(
+                    'Notification preview area',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: Colors.white.withValues(alpha: 0.72),
+                    ),
                   ),
                 ),
               ],
@@ -421,74 +539,83 @@ class _HomeScreenGuide extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return IgnorePointer(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 22, 20, 20),
-        child: Column(
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final iconSize = (constraints.maxWidth * 0.16).clamp(22.0, 38.0);
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 20, 16, 18),
+            child: Column(
               children: [
-                Text(
-                  '9:41',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: Colors.white.withValues(alpha: 0.75),
-                  ),
-                ),
                 Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Icon(Icons.wifi_rounded,
-                        size: 12, color: Colors.white.withValues(alpha: 0.75)),
-                    const SizedBox(width: 4),
-                    Icon(Icons.battery_full_rounded,
-                        size: 12, color: Colors.white.withValues(alpha: 0.75)),
+                    Text(
+                      '9:41',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Colors.white.withValues(alpha: 0.75),
+                      ),
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.wifi_rounded,
+                            size: 12,
+                            color: Colors.white.withValues(alpha: 0.75)),
+                        const SizedBox(width: 4),
+                        Icon(Icons.battery_full_rounded,
+                            size: 12,
+                            color: Colors.white.withValues(alpha: 0.75)),
+                      ],
+                    ),
                   ],
                 ),
-              ],
-            ),
-            const Spacer(),
-            // Subtle app icon row preview
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: List.generate(
-                4,
-                (_) => Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: Colors.white24),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            // Dock row
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.22),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.white24),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: List.generate(
-                  4,
-                  (_) => Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.28),
-                      borderRadius: BorderRadius.circular(10),
+                const Spacer(),
+                // Subtle app icon row preview
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: List.generate(
+                    4,
+                    (_) => Container(
+                      width: iconSize,
+                      height: iconSize,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: Colors.white24),
+                      ),
                     ),
                   ),
                 ),
-              ),
+                const SizedBox(height: 14),
+                // Dock row
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.22),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: Colors.white24),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: List.generate(
+                      4,
+                      (_) => Container(
+                        width: iconSize,
+                        height: iconSize,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.28),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
