@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:image/image.dart' as img;
 import 'package:marginalia/core/storage/marginalia_storage.dart';
 
 enum WallpaperTarget {
@@ -16,15 +17,18 @@ enum WallpaperTarget {
   final String label;
 }
 
-/// Renders a RepaintBoundary wallpaper preview to a high-resolution local PNG
+enum WallpaperExportFormat { png, jpeg }
+
+/// Renders a RepaintBoundary wallpaper preview to a high-resolution local PNG or JPEG
 /// and optionally applies it via Android's native WallpaperManager.
 class AndroidWallpaperService {
   static const _channel = MethodChannel('com.aurelia/wallpaper');
 
-  static Future<File> exportBoundaryToPng({
+  static Future<File> exportBoundaryToFile({
     required GlobalKey boundaryKey,
     required MarginaliaStorage storage,
     double pixelRatio = 3.0,
+    WallpaperExportFormat format = WallpaperExportFormat.png,
   }) async {
     final boundary =
         boundaryKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
@@ -35,12 +39,27 @@ class AndroidWallpaperService {
     final image = await boundary.toImage(pixelRatio: pixelRatio);
     final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
     if (byteData == null) {
-      throw StateError('Failed to encode wallpaper PNG.');
+      throw StateError('Failed to encode wallpaper image.');
     }
 
+    final pngBytes = byteData.buffer.asUint8List();
     final stamp = DateTime.now().toIso8601String().replaceAll(':', '-');
+
+    if (format == WallpaperExportFormat.jpeg) {
+      final decoded = img.decodePng(pngBytes);
+      final jpgBytes = decoded != null
+          ? img.encodeJpg(decoded, quality: 95)
+          : pngBytes;
+      final savedPath = await storage.writeBytesSafely(
+        bytes: jpgBytes,
+        targetDir: storage.wallpapersDir,
+        targetFileName: 'aurelia_wallpaper_$stamp.jpg',
+      );
+      return File(savedPath);
+    }
+
     final savedPath = await storage.writeBytesSafely(
-      bytes: byteData.buffer.asUint8List(),
+      bytes: pngBytes,
       targetDir: storage.wallpapersDir,
       targetFileName: 'aurelia_wallpaper_$stamp.png',
     );

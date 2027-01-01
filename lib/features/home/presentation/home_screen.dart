@@ -103,6 +103,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         ),
                       ),
                       IconButton(
+                        tooltip: 'Wallpaper Studio',
+                        icon: Icon(Icons.auto_awesome_mosaic_outlined,
+                            color: theme.primaryText),
+                        onPressed: () => context.push('/wallpaper-studio'),
+                      ),
+                      IconButton(
                         tooltip: 'Search archive',
                         icon: Icon(Icons.search_rounded, color: theme.primaryText),
                         onPressed: () => context.push('/search'),

@@ -23,6 +23,7 @@ part 'app_database.g.dart';
     NoteAppearances,
     NoteTypographies,
     WallpaperPresets,
+    WallpaperProjects,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -37,7 +38,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -50,6 +51,9 @@ class AppDatabase extends _$AppDatabase {
             await m.createTable(noteAppearances);
             await m.createTable(noteTypographies);
             await m.createTable(wallpaperPresets);
+          }
+          if (from < 3) {
+            await m.createTable(wallpaperProjects);
           }
         },
         beforeOpen: (details) async {

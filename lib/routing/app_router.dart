@@ -12,7 +12,9 @@ import 'package:marginalia/features/scanner/presentation/scan_detail_screen.dart
 import 'package:marginalia/features/scanner/presentation/scanner_screen.dart';
 import 'package:marginalia/features/settings/presentation/settings_screen.dart';
 import 'package:marginalia/features/settings/presentation/theme_editor_screen.dart';
+import 'package:marginalia/features/wallpaper/domain/composition_models.dart';
 import 'package:marginalia/features/wallpaper/presentation/wallpaper_editor_screen.dart';
+import 'package:marginalia/features/wallpaper/presentation/wallpaper_studio_hub_screen.dart';
 
 final appRouter = GoRouter(
   initialLocation: '/home',
@@ -77,6 +79,21 @@ final appRouter = GoRouter(
       path: '/note/:id/wallpaper',
       builder: (_, state) =>
           WallpaperEditorScreen(noteId: state.pathParameters['id']!),
+    ),
+    GoRoute(
+      path: '/wallpaper-studio',
+      builder: (_, _) => const WallpaperStudioHubScreen(),
+    ),
+    GoRoute(
+      path: '/wallpaper-studio/editor',
+      builder: (_, state) => WallpaperEditorScreen(
+        initialComposition: state.extra as WallpaperComposition?,
+      ),
+    ),
+    GoRoute(
+      path: '/wallpaper-studio/project/:id',
+      builder: (_, state) =>
+          WallpaperEditorScreen(projectId: state.pathParameters['id']!),
     ),
     GoRoute(
       path: '/scanner/page/:id',

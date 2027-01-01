@@ -8646,6 +8646,539 @@ class WallpaperPresetsCompanion extends UpdateCompanion<WallpaperPreset> {
   }
 }
 
+class $WallpaperProjectsTable extends WallpaperProjects
+    with TableInfo<$WallpaperProjectsTable, WallpaperProject> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $WallpaperProjectsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _sourceNoteIdMeta = const VerificationMeta(
+    'sourceNoteId',
+  );
+  @override
+  late final GeneratedColumn<String> sourceNoteId = GeneratedColumn<String>(
+    'source_note_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _aspectPresetMeta = const VerificationMeta(
+    'aspectPreset',
+  );
+  @override
+  late final GeneratedColumn<String> aspectPreset = GeneratedColumn<String>(
+    'aspect_preset',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('9:19.5'),
+  );
+  static const VerificationMeta _compositionJsonMeta = const VerificationMeta(
+    'compositionJson',
+  );
+  @override
+  late final GeneratedColumn<String> compositionJson = GeneratedColumn<String>(
+    'composition_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _thumbnailPathMeta = const VerificationMeta(
+    'thumbnailPath',
+  );
+  @override
+  late final GeneratedColumn<String> thumbnailPath = GeneratedColumn<String>(
+    'thumbnail_path',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    sourceNoteId,
+    aspectPreset,
+    compositionJson,
+    thumbnailPath,
+    createdAt,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'wallpaper_projects';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<WallpaperProject> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('source_note_id')) {
+      context.handle(
+        _sourceNoteIdMeta,
+        sourceNoteId.isAcceptableOrUnknown(
+          data['source_note_id']!,
+          _sourceNoteIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('aspect_preset')) {
+      context.handle(
+        _aspectPresetMeta,
+        aspectPreset.isAcceptableOrUnknown(
+          data['aspect_preset']!,
+          _aspectPresetMeta,
+        ),
+      );
+    }
+    if (data.containsKey('composition_json')) {
+      context.handle(
+        _compositionJsonMeta,
+        compositionJson.isAcceptableOrUnknown(
+          data['composition_json']!,
+          _compositionJsonMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_compositionJsonMeta);
+    }
+    if (data.containsKey('thumbnail_path')) {
+      context.handle(
+        _thumbnailPathMeta,
+        thumbnailPath.isAcceptableOrUnknown(
+          data['thumbnail_path']!,
+          _thumbnailPathMeta,
+        ),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  WallpaperProject map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return WallpaperProject(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      sourceNoteId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_note_id'],
+      ),
+      aspectPreset: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}aspect_preset'],
+      )!,
+      compositionJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}composition_json'],
+      )!,
+      thumbnailPath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}thumbnail_path'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $WallpaperProjectsTable createAlias(String alias) {
+    return $WallpaperProjectsTable(attachedDatabase, alias);
+  }
+}
+
+class WallpaperProject extends DataClass
+    implements Insertable<WallpaperProject> {
+  final String id;
+  final String name;
+  final String? sourceNoteId;
+  final String aspectPreset;
+  final String compositionJson;
+  final String? thumbnailPath;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  const WallpaperProject({
+    required this.id,
+    required this.name,
+    this.sourceNoteId,
+    required this.aspectPreset,
+    required this.compositionJson,
+    this.thumbnailPath,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['name'] = Variable<String>(name);
+    if (!nullToAbsent || sourceNoteId != null) {
+      map['source_note_id'] = Variable<String>(sourceNoteId);
+    }
+    map['aspect_preset'] = Variable<String>(aspectPreset);
+    map['composition_json'] = Variable<String>(compositionJson);
+    if (!nullToAbsent || thumbnailPath != null) {
+      map['thumbnail_path'] = Variable<String>(thumbnailPath);
+    }
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  WallpaperProjectsCompanion toCompanion(bool nullToAbsent) {
+    return WallpaperProjectsCompanion(
+      id: Value(id),
+      name: Value(name),
+      sourceNoteId: sourceNoteId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sourceNoteId),
+      aspectPreset: Value(aspectPreset),
+      compositionJson: Value(compositionJson),
+      thumbnailPath: thumbnailPath == null && nullToAbsent
+          ? const Value.absent()
+          : Value(thumbnailPath),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory WallpaperProject.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return WallpaperProject(
+      id: serializer.fromJson<String>(json['id']),
+      name: serializer.fromJson<String>(json['name']),
+      sourceNoteId: serializer.fromJson<String?>(json['sourceNoteId']),
+      aspectPreset: serializer.fromJson<String>(json['aspectPreset']),
+      compositionJson: serializer.fromJson<String>(json['compositionJson']),
+      thumbnailPath: serializer.fromJson<String?>(json['thumbnailPath']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'name': serializer.toJson<String>(name),
+      'sourceNoteId': serializer.toJson<String?>(sourceNoteId),
+      'aspectPreset': serializer.toJson<String>(aspectPreset),
+      'compositionJson': serializer.toJson<String>(compositionJson),
+      'thumbnailPath': serializer.toJson<String?>(thumbnailPath),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  WallpaperProject copyWith({
+    String? id,
+    String? name,
+    Value<String?> sourceNoteId = const Value.absent(),
+    String? aspectPreset,
+    String? compositionJson,
+    Value<String?> thumbnailPath = const Value.absent(),
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) => WallpaperProject(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    sourceNoteId: sourceNoteId.present ? sourceNoteId.value : this.sourceNoteId,
+    aspectPreset: aspectPreset ?? this.aspectPreset,
+    compositionJson: compositionJson ?? this.compositionJson,
+    thumbnailPath: thumbnailPath.present
+        ? thumbnailPath.value
+        : this.thumbnailPath,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  WallpaperProject copyWithCompanion(WallpaperProjectsCompanion data) {
+    return WallpaperProject(
+      id: data.id.present ? data.id.value : this.id,
+      name: data.name.present ? data.name.value : this.name,
+      sourceNoteId: data.sourceNoteId.present
+          ? data.sourceNoteId.value
+          : this.sourceNoteId,
+      aspectPreset: data.aspectPreset.present
+          ? data.aspectPreset.value
+          : this.aspectPreset,
+      compositionJson: data.compositionJson.present
+          ? data.compositionJson.value
+          : this.compositionJson,
+      thumbnailPath: data.thumbnailPath.present
+          ? data.thumbnailPath.value
+          : this.thumbnailPath,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('WallpaperProject(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('sourceNoteId: $sourceNoteId, ')
+          ..write('aspectPreset: $aspectPreset, ')
+          ..write('compositionJson: $compositionJson, ')
+          ..write('thumbnailPath: $thumbnailPath, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    name,
+    sourceNoteId,
+    aspectPreset,
+    compositionJson,
+    thumbnailPath,
+    createdAt,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is WallpaperProject &&
+          other.id == this.id &&
+          other.name == this.name &&
+          other.sourceNoteId == this.sourceNoteId &&
+          other.aspectPreset == this.aspectPreset &&
+          other.compositionJson == this.compositionJson &&
+          other.thumbnailPath == this.thumbnailPath &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
+}
+
+class WallpaperProjectsCompanion extends UpdateCompanion<WallpaperProject> {
+  final Value<String> id;
+  final Value<String> name;
+  final Value<String?> sourceNoteId;
+  final Value<String> aspectPreset;
+  final Value<String> compositionJson;
+  final Value<String?> thumbnailPath;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<int> rowid;
+  const WallpaperProjectsCompanion({
+    this.id = const Value.absent(),
+    this.name = const Value.absent(),
+    this.sourceNoteId = const Value.absent(),
+    this.aspectPreset = const Value.absent(),
+    this.compositionJson = const Value.absent(),
+    this.thumbnailPath = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  WallpaperProjectsCompanion.insert({
+    required String id,
+    required String name,
+    this.sourceNoteId = const Value.absent(),
+    this.aspectPreset = const Value.absent(),
+    required String compositionJson,
+    this.thumbnailPath = const Value.absent(),
+    required DateTime createdAt,
+    required DateTime updatedAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       name = Value(name),
+       compositionJson = Value(compositionJson),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt);
+  static Insertable<WallpaperProject> custom({
+    Expression<String>? id,
+    Expression<String>? name,
+    Expression<String>? sourceNoteId,
+    Expression<String>? aspectPreset,
+    Expression<String>? compositionJson,
+    Expression<String>? thumbnailPath,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (name != null) 'name': name,
+      if (sourceNoteId != null) 'source_note_id': sourceNoteId,
+      if (aspectPreset != null) 'aspect_preset': aspectPreset,
+      if (compositionJson != null) 'composition_json': compositionJson,
+      if (thumbnailPath != null) 'thumbnail_path': thumbnailPath,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  WallpaperProjectsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? name,
+    Value<String?>? sourceNoteId,
+    Value<String>? aspectPreset,
+    Value<String>? compositionJson,
+    Value<String?>? thumbnailPath,
+    Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return WallpaperProjectsCompanion(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      sourceNoteId: sourceNoteId ?? this.sourceNoteId,
+      aspectPreset: aspectPreset ?? this.aspectPreset,
+      compositionJson: compositionJson ?? this.compositionJson,
+      thumbnailPath: thumbnailPath ?? this.thumbnailPath,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (sourceNoteId.present) {
+      map['source_note_id'] = Variable<String>(sourceNoteId.value);
+    }
+    if (aspectPreset.present) {
+      map['aspect_preset'] = Variable<String>(aspectPreset.value);
+    }
+    if (compositionJson.present) {
+      map['composition_json'] = Variable<String>(compositionJson.value);
+    }
+    if (thumbnailPath.present) {
+      map['thumbnail_path'] = Variable<String>(thumbnailPath.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('WallpaperProjectsCompanion(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('sourceNoteId: $sourceNoteId, ')
+          ..write('aspectPreset: $aspectPreset, ')
+          ..write('compositionJson: $compositionJson, ')
+          ..write('thumbnailPath: $thumbnailPath, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -8672,6 +9205,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $WallpaperPresetsTable wallpaperPresets = $WallpaperPresetsTable(
     this,
   );
+  late final $WallpaperProjectsTable wallpaperProjects =
+      $WallpaperProjectsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -8692,6 +9227,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     noteAppearances,
     noteTypographies,
     wallpaperPresets,
+    wallpaperProjects,
   ];
 }
 
@@ -12995,6 +13531,284 @@ typedef $$WallpaperPresetsTableProcessedTableManager =
       WallpaperPreset,
       PrefetchHooks Function()
     >;
+typedef $$WallpaperProjectsTableCreateCompanionBuilder =
+    WallpaperProjectsCompanion Function({
+      required String id,
+      required String name,
+      Value<String?> sourceNoteId,
+      Value<String> aspectPreset,
+      required String compositionJson,
+      Value<String?> thumbnailPath,
+      required DateTime createdAt,
+      required DateTime updatedAt,
+      Value<int> rowid,
+    });
+typedef $$WallpaperProjectsTableUpdateCompanionBuilder =
+    WallpaperProjectsCompanion Function({
+      Value<String> id,
+      Value<String> name,
+      Value<String?> sourceNoteId,
+      Value<String> aspectPreset,
+      Value<String> compositionJson,
+      Value<String?> thumbnailPath,
+      Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
+      Value<int> rowid,
+    });
+
+class $$WallpaperProjectsTableFilterComposer
+    extends Composer<_$AppDatabase, $WallpaperProjectsTable> {
+  $$WallpaperProjectsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sourceNoteId => $composableBuilder(
+    column: $table.sourceNoteId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get aspectPreset => $composableBuilder(
+    column: $table.aspectPreset,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get compositionJson => $composableBuilder(
+    column: $table.compositionJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get thumbnailPath => $composableBuilder(
+    column: $table.thumbnailPath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$WallpaperProjectsTableOrderingComposer
+    extends Composer<_$AppDatabase, $WallpaperProjectsTable> {
+  $$WallpaperProjectsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sourceNoteId => $composableBuilder(
+    column: $table.sourceNoteId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get aspectPreset => $composableBuilder(
+    column: $table.aspectPreset,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get compositionJson => $composableBuilder(
+    column: $table.compositionJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get thumbnailPath => $composableBuilder(
+    column: $table.thumbnailPath,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$WallpaperProjectsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $WallpaperProjectsTable> {
+  $$WallpaperProjectsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get sourceNoteId => $composableBuilder(
+    column: $table.sourceNoteId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get aspectPreset => $composableBuilder(
+    column: $table.aspectPreset,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get compositionJson => $composableBuilder(
+    column: $table.compositionJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get thumbnailPath => $composableBuilder(
+    column: $table.thumbnailPath,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$WallpaperProjectsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $WallpaperProjectsTable,
+          WallpaperProject,
+          $$WallpaperProjectsTableFilterComposer,
+          $$WallpaperProjectsTableOrderingComposer,
+          $$WallpaperProjectsTableAnnotationComposer,
+          $$WallpaperProjectsTableCreateCompanionBuilder,
+          $$WallpaperProjectsTableUpdateCompanionBuilder,
+          (
+            WallpaperProject,
+            BaseReferences<
+              _$AppDatabase,
+              $WallpaperProjectsTable,
+              WallpaperProject
+            >,
+          ),
+          WallpaperProject,
+          PrefetchHooks Function()
+        > {
+  $$WallpaperProjectsTableTableManager(
+    _$AppDatabase db,
+    $WallpaperProjectsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$WallpaperProjectsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$WallpaperProjectsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$WallpaperProjectsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String?> sourceNoteId = const Value.absent(),
+                Value<String> aspectPreset = const Value.absent(),
+                Value<String> compositionJson = const Value.absent(),
+                Value<String?> thumbnailPath = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => WallpaperProjectsCompanion(
+                id: id,
+                name: name,
+                sourceNoteId: sourceNoteId,
+                aspectPreset: aspectPreset,
+                compositionJson: compositionJson,
+                thumbnailPath: thumbnailPath,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String name,
+                Value<String?> sourceNoteId = const Value.absent(),
+                Value<String> aspectPreset = const Value.absent(),
+                required String compositionJson,
+                Value<String?> thumbnailPath = const Value.absent(),
+                required DateTime createdAt,
+                required DateTime updatedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => WallpaperProjectsCompanion.insert(
+                id: id,
+                name: name,
+                sourceNoteId: sourceNoteId,
+                aspectPreset: aspectPreset,
+                compositionJson: compositionJson,
+                thumbnailPath: thumbnailPath,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$WallpaperProjectsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $WallpaperProjectsTable,
+      WallpaperProject,
+      $$WallpaperProjectsTableFilterComposer,
+      $$WallpaperProjectsTableOrderingComposer,
+      $$WallpaperProjectsTableAnnotationComposer,
+      $$WallpaperProjectsTableCreateCompanionBuilder,
+      $$WallpaperProjectsTableUpdateCompanionBuilder,
+      (
+        WallpaperProject,
+        BaseReferences<
+          _$AppDatabase,
+          $WallpaperProjectsTable,
+          WallpaperProject
+        >,
+      ),
+      WallpaperProject,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -13029,4 +13843,6 @@ class $AppDatabaseManager {
       $$NoteTypographiesTableTableManager(_db, _db.noteTypographies);
   $$WallpaperPresetsTableTableManager get wallpaperPresets =>
       $$WallpaperPresetsTableTableManager(_db, _db.wallpaperPresets);
+  $$WallpaperProjectsTableTableManager get wallpaperProjects =>
+      $$WallpaperProjectsTableTableManager(_db, _db.wallpaperProjects);
 }

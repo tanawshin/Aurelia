@@ -245,3 +245,18 @@ class WallpaperPresets extends Table {
   @override
   Set<Column<Object>> get primaryKey => {id};
 }
+
+/// Editable wallpaper studio projects stored locally with full layer state.
+class WallpaperProjects extends Table {
+  TextColumn get id => text()();
+  TextColumn get name => text()();
+  TextColumn get sourceNoteId => text().nullable().references(Notes, #id, onDelete: KeyAction.setNull)();
+  TextColumn get aspectPreset => text().withDefault(const Constant('9:19.5'))();
+  TextColumn get compositionJson => text()();
+  TextColumn get thumbnailPath => text().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
