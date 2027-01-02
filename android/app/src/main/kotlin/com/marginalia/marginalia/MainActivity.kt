@@ -199,18 +199,57 @@ class MainActivity : FlutterActivity() {
 
                         Thread {
                             val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                            var sampledBitmap: android.graphics.Bitmap? = null
                             try {
                                 val boundsOpts = BitmapFactory.Options().apply {
                                     inJustDecodeBounds = true
                                 }
                                 BitmapFactory.decodeFile(imageFile.absolutePath, boundsOpts)
-                                val imgW = boundsOpts.outWidth.coerceAtLeast(1)
-                                val imgH = boundsOpts.outHeight.coerceAtLeast(1)
+                                val rawW = boundsOpts.outWidth
+                                val rawH = boundsOpts.outHeight
+                                if (rawW <= 0 || rawH <= 0) {
+                                    runOnUiThread {
+                                        result.error(
+                                            "DECODE_ERROR",
+                                            "The selected image is corrupted or unsupported.",
+                                            null
+                                        )
+                                    }
+                                    return@Thread
+                                }
 
-                                val inputImage = InputImage.fromFilePath(
-                                    applicationContext,
-                                    Uri.fromFile(imageFile)
-                                )
+                                val maxDim = 2048
+                                val inputImage = if (rawW > maxDim || rawH > maxDim) {
+                                    var sample = 1
+                                    while ((rawW / sample) > maxDim || (rawH / sample) > maxDim) {
+                                        sample *= 2
+                                    }
+                                    val decodeOpts = BitmapFactory.Options().apply {
+                                        inSampleSize = sample
+                                        inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+                                    }
+                                    sampledBitmap = BitmapFactory.decodeFile(imageFile.absolutePath, decodeOpts)
+                                    if (sampledBitmap == null) {
+                                        runOnUiThread {
+                                            result.error(
+                                                "DECODE_ERROR",
+                                                "Could not decode image for transcription.",
+                                                null
+                                            )
+                                        }
+                                        return@Thread
+                                    }
+                                    InputImage.fromBitmap(sampledBitmap!!, 0)
+                                } else {
+                                    InputImage.fromFilePath(
+                                        applicationContext,
+                                        Uri.fromFile(imageFile)
+                                    )
+                                }
+
+                                val imgW = (sampledBitmap?.width ?: rawW).coerceAtLeast(1)
+                                val imgH = (sampledBitmap?.height ?: rawH).coerceAtLeast(1)
+
                                 val visionText = Tasks.await(
                                     recognizer.process(inputImage),
                                     25,
@@ -252,7 +291,15 @@ class MainActivity : FlutterActivity() {
                                         null
                                     )
                                 }
-                            } catch (e: Exception) {
+                            } catch (e: OutOfMemoryError) {
+                                runOnUiThread {
+                                    result.error(
+                                        "OOM_ERROR",
+                                        "Image is too large to process in memory. Try a smaller or cropped photo.",
+                                        null
+                                    )
+                                }
+                            } catch (e: Throwable) {
                                 runOnUiThread {
                                     result.error(
                                         "OCR_ERROR",
@@ -262,8 +309,11 @@ class MainActivity : FlutterActivity() {
                                 }
                             } finally {
                                 try {
+                                    sampledBitmap?.recycle()
+                                } catch (_: Throwable) {}
+                                try {
                                     recognizer.close()
-                                } catch (_: Exception) {}
+                                } catch (_: Throwable) {}
                             }
                         }.start()
                     }
