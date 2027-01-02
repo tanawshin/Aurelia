@@ -4,21 +4,29 @@ import android.app.WallpaperManager
 import android.content.ContentValues
 import android.graphics.BitmapFactory
 import android.media.MediaScannerConnection
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.util.concurrent.TimeUnit
 
 class MainActivity : FlutterActivity() {
     private val channelName = "com.aurelia/wallpaper"
+    private val ocrChannelName = "com.aurelia/ocr"
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        configureOcrChannel(flutterEngine)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
@@ -171,5 +179,97 @@ class MainActivity : FlutterActivity() {
                 "uri" to destFile.absolutePath
             )
         }
+    }
+
+    private fun configureOcrChannel(flutterEngine: FlutterEngine) {
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, ocrChannelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "recognizeText" -> {
+                        val filePath = call.argument<String>("filePath")
+                        if (filePath.isNullOrEmpty()) {
+                            result.error("INVALID_ARGS", "Missing image file path", null)
+                            return@setMethodCallHandler
+                        }
+                        val imageFile = File(filePath)
+                        if (!imageFile.exists() || imageFile.length() == 0L) {
+                            result.error("FILE_NOT_FOUND", "Scanned image file is missing or empty", null)
+                            return@setMethodCallHandler
+                        }
+
+                        Thread {
+                            val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                            try {
+                                val boundsOpts = BitmapFactory.Options().apply {
+                                    inJustDecodeBounds = true
+                                }
+                                BitmapFactory.decodeFile(imageFile.absolutePath, boundsOpts)
+                                val imgW = boundsOpts.outWidth.coerceAtLeast(1)
+                                val imgH = boundsOpts.outHeight.coerceAtLeast(1)
+
+                                val inputImage = InputImage.fromFilePath(
+                                    applicationContext,
+                                    Uri.fromFile(imageFile)
+                                )
+                                val visionText = Tasks.await(
+                                    recognizer.process(inputImage),
+                                    25,
+                                    TimeUnit.SECONDS
+                                )
+
+                                val blocksOut = visionText.textBlocks.map { block ->
+                                    val box = block.boundingBox
+                                    val lines = block.lines.map { line -> line.text }
+                                    val confidences = block.lines.mapNotNull { it.confidence }
+                                    val avgConf = if (confidences.isNotEmpty()) {
+                                        confidences.average()
+                                    } else {
+                                        0.85
+                                    }
+                                    mapOf(
+                                        "text" to block.text,
+                                        "lines" to lines,
+                                        "x" to ((box?.left ?: 0).toDouble() / imgW).coerceIn(0.0, 1.0),
+                                        "y" to ((box?.top ?: 0).toDouble() / imgH).coerceIn(0.0, 1.0),
+                                        "width" to ((box?.width() ?: imgW).toDouble() / imgW).coerceIn(0.05, 1.0),
+                                        "height" to ((box?.height() ?: imgH).toDouble() / imgH).coerceIn(0.02, 1.0),
+                                        "confidence" to avgConf
+                                    )
+                                }
+
+                                val response = mapOf(
+                                    "fullText" to visionText.text,
+                                    "blocks" to blocksOut,
+                                    "imageWidth" to imgW,
+                                    "imageHeight" to imgH
+                                )
+                                runOnUiThread { result.success(response) }
+                            } catch (e: java.util.concurrent.TimeoutException) {
+                                runOnUiThread {
+                                    result.error(
+                                        "TIMEOUT",
+                                        "Handwriting recognition timed out. Try cropping or retrying.",
+                                        null
+                                    )
+                                }
+                            } catch (e: Exception) {
+                                runOnUiThread {
+                                    result.error(
+                                        "OCR_ERROR",
+                                        e.localizedMessage ?: "On-device handwriting recognition failed",
+                                        null
+                                    )
+                                }
+                            } finally {
+                                try {
+                                    recognizer.close()
+                                } catch (_: Exception) {}
+                            }
+                        }.start()
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
     }
 }

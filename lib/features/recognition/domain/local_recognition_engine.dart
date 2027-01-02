@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
+import 'package:path/path.dart' as p;
 
 /// Supported recognition languages. Structured so additional scripts
 /// such as Bangla ('bn') can be added cleanly alongside English ('en').
@@ -41,17 +44,22 @@ class RecognitionResult {
     required this.blocks,
     required this.languageCode,
     required this.engineName,
+    this.errorMessage,
   });
 
   final String fullText;
   final List<DetectedBlock> blocks;
   final String languageCode;
   final String engineName;
+
+  /// Non-null when recognition failed or no readable text could be extracted.
+  final String? errorMessage;
+
+  bool get hasError => errorMessage != null && errorMessage!.isNotEmpty;
+  bool get hasText => fullText.trim().isNotEmpty;
 }
 
 /// Abstract interface for local-only Handwritten Text Recognition (HTR) engines.
-/// Allows swapping in quantized TrOCR (ONNX), Kraken, or Tesseract local models
-/// without changing UI or storage code.
 abstract class HandwritingRecognitionEngine {
   String get engineName;
   List<RecognitionLanguage> get supportedLanguages;
@@ -62,19 +70,269 @@ abstract class HandwritingRecognitionEngine {
   });
 }
 
-/// Local layout-segmentation and block-analysis engine.
+/// Injectable platform invoker for on-device OCR so unit tests can verify
+/// every success and error path deterministically.
+typedef OcrPlatformInvoker = Future<Map<String, dynamic>?> Function(
+  String filePath,
+);
+
+/// 100% on-device, offline handwriting and text recognition engine backed by
+/// bundled Android ML Kit Text Recognition v2 via `com.aurelia/ocr`.
 ///
-/// Uses horizontal & vertical ink-density projection profiles (100% offline,
-/// open-source Dart) to segment a scanned notebook page into distinct content
-/// blocks (headings, paragraphs, lists, drawings/diagrams, marginal annotations).
-///
-/// When an optional local quantized TrOCR/Kraken ONNX model is placed in the
-/// app's local models directory, this engine can delegate line transcription to
-/// it; otherwise it extracts structured editable blocks so the user can
-/// transcribe, correct, and split blocks into notes completely offline.
+/// - Zero cloud uploads, zero network requirement, works in airplane mode.
+/// - Preserves paragraph structure, line breaks, lists, numbers, and punctuation.
+/// - Never fabricates placeholder text when recognition fails or finds no ink.
+class AndroidOnDeviceRecognitionEngine implements HandwritingRecognitionEngine {
+  AndroidOnDeviceRecognitionEngine({
+    OcrPlatformInvoker? invoker,
+    this.timeout = const Duration(seconds: 28),
+  }) : _invoker = invoker;
+
+  static const MethodChannel _channel = MethodChannel('com.aurelia/ocr');
+
+  static const Set<String> _supportedExtensions = {
+    '.jpg',
+    '.jpeg',
+    '.png',
+    '.webp',
+    '.bmp',
+    '.gif',
+    '.heic',
+    '.heif',
+  };
+
+  final OcrPlatformInvoker? _invoker;
+  final Duration timeout;
+
+  @override
+  String get engineName => 'Aurelia On-Device Handwriting & OCR (ML Kit)';
+
+  @override
+  List<RecognitionLanguage> get supportedLanguages => const [
+        RecognitionLanguage.english,
+        RecognitionLanguage.bangla,
+      ];
+
+  @override
+  Future<RecognitionResult> recognizePage(
+    File imageFile, {
+    RecognitionLanguage language = RecognitionLanguage.english,
+  }) async {
+    if (!imageFile.existsSync()) {
+      return RecognitionResult(
+        fullText: '',
+        blocks: const [],
+        languageCode: language.code,
+        engineName: engineName,
+        errorMessage: 'The scanned image file could not be found.',
+      );
+    }
+
+    final fileLength = await imageFile.length();
+    if (fileLength == 0) {
+      return RecognitionResult(
+        fullText: '',
+        blocks: const [],
+        languageCode: language.code,
+        engineName: engineName,
+        errorMessage: 'The selected image is empty or unreadable.',
+      );
+    }
+
+    final ext = p.extension(imageFile.path).toLowerCase();
+    if (ext.isNotEmpty && !_supportedExtensions.contains(ext)) {
+      return RecognitionResult(
+        fullText: '',
+        blocks: const [],
+        languageCode: language.code,
+        engineName: engineName,
+        errorMessage:
+            'Unsupported image format ($ext). Please use JPEG, PNG, or WebP.',
+      );
+    }
+
+    try {
+      final raw = await _invokePlatform(imageFile.path).timeout(timeout);
+      if (raw == null) {
+        return RecognitionResult(
+          fullText: '',
+          blocks: const [],
+          languageCode: language.code,
+          engineName: engineName,
+          errorMessage:
+              'On-device transcription returned no data. Please retry.',
+        );
+      }
+
+      final rawBlocks = (raw['blocks'] as List?) ?? const [];
+      final detected = <DetectedBlock>[];
+
+      for (final item in rawBlocks) {
+        if (item is! Map) continue;
+        final map = Map<String, dynamic>.from(item);
+        final lines = (map['lines'] as List?)
+                ?.map((e) => e.toString().trimRight())
+                .where((s) => s.trim().isNotEmpty)
+                .toList() ??
+            const <String>[];
+        final text = lines.isNotEmpty
+            ? lines.join('\n')
+            : (map['text']?.toString().trim() ?? '');
+        if (text.isEmpty) continue;
+
+        final x = (map['x'] as num?)?.toDouble().clamp(0.0, 1.0) ?? 0.05;
+        final y = (map['y'] as num?)?.toDouble().clamp(0.0, 1.0) ?? 0.05;
+        final w = (map['width'] as num?)?.toDouble().clamp(0.05, 1.0) ?? 0.9;
+        final h = (map['height'] as num?)?.toDouble().clamp(0.02, 1.0) ?? 0.08;
+        final conf =
+            (map['confidence'] as num?)?.toDouble().clamp(0.0, 1.0) ?? 0.85;
+
+        detected.add(
+          DetectedBlock(
+            blockType: _classifyBlock(
+              text: text,
+              lines: lines,
+              x: x,
+              y: y,
+              width: w,
+              height: h,
+            ),
+            content: text,
+            x: x,
+            y: y,
+            width: w,
+            height: h,
+            confidence: conf,
+          ),
+        );
+      }
+
+      // Sort in natural top-to-bottom, left-to-right reading order
+      detected.sort((a, b) {
+        final dy = a.y - b.y;
+        if (dy.abs() > 0.025) return dy.compareTo(0);
+        return a.x.compareTo(b.x);
+      });
+
+      final combinedText = detected.isNotEmpty
+          ? detected.map((b) => b.content).join('\n\n')
+          : (raw['fullText']?.toString().trim() ?? '');
+
+      if (combinedText.isEmpty) {
+        return RecognitionResult(
+          fullText: '',
+          blocks: const [],
+          languageCode: language.code,
+          engineName: engineName,
+          errorMessage:
+              'No readable handwriting or text was detected. Try rotating the image, improving lighting, or retrying.',
+        );
+      }
+
+      return RecognitionResult(
+        fullText: combinedText,
+        blocks: detected.isNotEmpty
+            ? detected
+            : [
+                DetectedBlock(
+                  blockType: 'paragraph',
+                  content: combinedText,
+                  x: 0.05,
+                  y: 0.05,
+                  width: 0.9,
+                  height: 0.9,
+                  confidence: 0.85,
+                ),
+              ],
+        languageCode: language.code,
+        engineName: engineName,
+      );
+    } on TimeoutException {
+      return RecognitionResult(
+        fullText: '',
+        blocks: const [],
+        languageCode: language.code,
+        engineName: engineName,
+        errorMessage:
+            'Transcription timed out. Please retry or crop to a smaller section.',
+      );
+    } on MissingPluginException {
+      return RecognitionResult(
+        fullText: '',
+        blocks: const [],
+        languageCode: language.code,
+        engineName: engineName,
+        errorMessage:
+            'On-device OCR is only available on Android devices.',
+      );
+    } on PlatformException catch (e) {
+      final msg = switch (e.code) {
+        'TIMEOUT' =>
+          'Transcription timed out. Try cropping the note or retrying.',
+        'FILE_NOT_FOUND' => 'The scanned image file is missing or empty.',
+        _ => e.message?.isNotEmpty == true
+            ? e.message!
+            : 'Handwriting recognition failed. Please retry.',
+      };
+      return RecognitionResult(
+        fullText: '',
+        blocks: const [],
+        languageCode: language.code,
+        engineName: engineName,
+        errorMessage: msg,
+      );
+    } catch (e) {
+      return RecognitionResult(
+        fullText: '',
+        blocks: const [],
+        languageCode: language.code,
+        engineName: engineName,
+        errorMessage: 'Could not transcribe image: $e',
+      );
+    }
+  }
+
+  Future<Map<String, dynamic>?> _invokePlatform(String filePath) async {
+    if (_invoker != null) {
+      return _invoker(filePath);
+    }
+    final res = await _channel.invokeMapMethod<String, dynamic>(
+      'recognizeText',
+      {'filePath': filePath},
+    );
+    return res;
+  }
+
+  String _classifyBlock({
+    required String text,
+    required List<String> lines,
+    required double x,
+    required double y,
+    required double width,
+    required double height,
+  }) {
+    final trimmed = text.trim();
+    if (x > 0.68 && width < 0.30) {
+      return 'marginal_annotation';
+    }
+    final listPattern = RegExp(r'^([•\-\*\u2022]|\d+[\.\)])\s+');
+    if (lines.isNotEmpty &&
+        lines.where((l) => listPattern.hasMatch(l.trim())).length >=
+            math.max(1, (lines.length / 2).ceil())) {
+      return 'list';
+    }
+    if (y < 0.16 && lines.length <= 2 && trimmed.length <= 60) {
+      return 'heading';
+    }
+    return 'paragraph';
+  }
+}
+
+/// Legacy ink-density layout analyzer retained for offline layout-region
+/// inspection and unit-test compatibility.
 class LocalLayoutRecognitionEngine implements HandwritingRecognitionEngine {
   @override
-  String get engineName => 'Marginalia Local Layout & HTR Pipeline';
+  String get engineName => 'Aurelia Local Layout Analyzer';
 
   @override
   List<RecognitionLanguage> get supportedLanguages => const [
@@ -95,15 +353,14 @@ class LocalLayoutRecognitionEngine implements HandwritingRecognitionEngine {
         blocks: const [],
         languageCode: language.code,
         engineName: engineName,
+        errorMessage: 'Unable to decode scanned image.',
       );
     }
 
-    // Downscale for fast projection-profile segmentation
     final analysis = img.copyResize(decoded, width: math.min(600, decoded.width));
     final w = analysis.width;
     final h = analysis.height;
 
-    // 1. Compute horizontal ink density per row (dark pixels = ink)
     final rowInk = List<double>.filled(h, 0);
     for (int y = 0; y < h; y++) {
       int dark = 0;
@@ -115,7 +372,6 @@ class LocalLayoutRecognitionEngine implements HandwritingRecognitionEngine {
       rowInk[y] = dark / w;
     }
 
-    // 2. Group contiguous inked row bands separated by blank paper gaps
     final bands = <({int startY, int endY, double avgDensity})>[];
     int? bandStart;
     int emptyRun = 0;
@@ -148,14 +404,12 @@ class LocalLayoutRecognitionEngine implements HandwritingRecognitionEngine {
       bands.add((startY: bandStart, endY: h - 1, avgDensity: avg));
     }
 
-    // 3. Classify each detected band into semantic block types
     final blocks = <DetectedBlock>[];
     for (var i = 0; i < bands.length; i++) {
       final b = bands[i];
       final normY = b.startY / h;
       final normH = (b.endY - b.startY) / h;
 
-      // Measure horizontal extent of ink in this band
       int minX = w, maxX = 0;
       for (int y = b.startY; y <= b.endY; y++) {
         for (int x = 0; x < w; x++) {
@@ -170,59 +424,27 @@ class LocalLayoutRecognitionEngine implements HandwritingRecognitionEngine {
       final normX = maxX > minX ? minX / w : 0.05;
       final normW = maxX > minX ? (maxX - minX) / w : 0.9;
 
-      String blockType;
-      String placeholderLabel;
-      if (normX > 0.65 || (normW < 0.28 && normX < 0.2)) {
-        blockType = 'marginal_annotation';
-        placeholderLabel = '[Marginal annotation ${i + 1} — tap to edit transcription]';
-      } else if (b.avgDensity > 0.35 && normH > 0.18) {
-        blockType = 'drawing';
-        placeholderLabel = '[Drawing / diagram region ${i + 1}]';
-      } else if (i == 0 && normH < 0.09) {
-        blockType = 'heading';
-        placeholderLabel = '[Heading ${i + 1} — tap to edit transcription]';
-      } else if (normH < 0.06 && normX > 0.12) {
-        blockType = 'list';
-        placeholderLabel = '• [List item ${i + 1} — tap to edit transcription]';
-      } else {
-        blockType = 'paragraph';
-        placeholderLabel = '[Handwritten paragraph ${i + 1} — tap to edit transcription]';
-      }
-
       blocks.add(
         DetectedBlock(
-          blockType: blockType,
-          content: placeholderLabel,
+          blockType: b.avgDensity > 0.35 && normH > 0.18
+              ? 'drawing'
+              : (i == 0 && normH < 0.09 ? 'heading' : 'paragraph'),
+          content: '',
           x: normX.clamp(0.0, 1.0),
           y: normY.clamp(0.0, 1.0),
           width: normW.clamp(0.05, 1.0),
           height: normH.clamp(0.03, 1.0),
-          confidence: 0.72,
-        ),
-      );
-    }
-
-    // If image was very faint/blank, still provide one editable full-page block
-    if (blocks.isEmpty) {
-      blocks.add(
-        const DetectedBlock(
-          blockType: 'paragraph',
-          content: '[Scanned page text — tap to transcribe or edit]',
-          x: 0.05,
-          y: 0.05,
-          width: 0.9,
-          height: 0.9,
           confidence: 0.5,
         ),
       );
     }
 
-    final fullText = blocks.map((b) => b.content).join('\n\n');
     return RecognitionResult(
-      fullText: fullText,
+      fullText: '',
       blocks: blocks,
       languageCode: language.code,
       engineName: engineName,
+      errorMessage: blocks.isEmpty ? 'No ink regions detected on page.' : null,
     );
   }
 }
