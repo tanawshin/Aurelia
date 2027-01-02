@@ -29,7 +29,11 @@ void main() {
       content: '> The sea remembers every footprint.\n\nPine trees leaned over the sand.',
     );
 
-    final comp = NoteToCompositionConverter.convert(note: note);
+    final comp = NoteToCompositionConverter.convert(
+      note: note,
+      includeNoteTitle: true,
+      includeCreationDate: true,
+    );
     expect(comp.sourceNoteId, note.id);
     // Title + Date + Quote + Paragraph = 4 independent elements
     expect(comp.elements.length, 4);

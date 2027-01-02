@@ -127,6 +127,20 @@ class _WallpaperEditorScreenState extends ConsumerState<WallpaperEditorScreen> {
       comp = WallpaperComposition(id: const Uuid().v4(), name: 'Untitled Wallpaper');
     }
 
+    if (comp.sourceNoteId != null &&
+        comp.sourceNoteTitle == null &&
+        comp.sourceNoteCreatedAtIso == null) {
+      final src = await ref
+          .read(journalRepositoryProvider)
+          .getNoteById(comp.sourceNoteId!);
+      if (src != null) {
+        comp = comp.copyWith(
+          sourceNoteTitle: src.title.trim(),
+          sourceNoteCreatedAtIso: src.createdAt.toIso8601String(),
+        );
+      }
+    }
+
     final studioCtrl = StudioController(comp);
     final autosaveCtrl = WallpaperAutosaveController(
       studioController: studioCtrl,
@@ -364,6 +378,20 @@ class _WallpaperEditorScreenState extends ConsumerState<WallpaperEditorScreen> {
                     color: c.isMultiSelectMode ? const Color(0xFFD9A6A0) : null,
                   ),
                 ),
+                if (c.composition.sourceNoteId != null)
+                  IconButton(
+                    key: const Key('editor_note_metadata_button'),
+                    tooltip: 'Note Title & Date',
+                    onPressed: () => _showNoteMetadataSheet(c),
+                    icon: Icon(
+                      Icons.article_outlined,
+                      size: 20,
+                      color: (c.composition.includeNoteTitle ||
+                              c.composition.includeCreationDate)
+                          ? const Color(0xFFA8B79A)
+                          : null,
+                    ),
+                  ),
                 if (c.canRestoreOriginal)
                   IconButton(
                     tooltip: 'Restore Original Note Appearance',
@@ -1568,6 +1596,85 @@ class _WallpaperEditorScreenState extends ConsumerState<WallpaperEditorScreen> {
                       ),
                     ),
                   ],
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  void _showNoteMetadataSheet(StudioController c) {
+    final activeTheme = ref.read(themeProvider).activeTheme;
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => ListenableBuilder(
+        listenable: c,
+        builder: (_, _) {
+          final comp = c.composition;
+          final hasTitle = c.hasSourceNoteTitle;
+          final createdAt = comp.sourceNoteCreatedAt;
+          final hasDate = createdAt != null;
+          final formattedDate = hasDate
+              ? NoteToCompositionConverter.formatCreationDate(createdAt)
+              : 'Original creation date could not be retrieved';
+
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Optional Note Details',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Title and creation date are added as separate, independently editable text objects.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    key: const Key('editor_toggle_note_title'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Include Note Title'),
+                    subtitle: Text(
+                      hasTitle
+                          ? comp.sourceNoteTitle!.trim()
+                          : (comp.sourceNoteTitle == null
+                              ? 'Original note title could not be retrieved'
+                              : 'This note has no title'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    value: comp.includeNoteTitle,
+                    onChanged: hasTitle
+                        ? (v) {
+                            c.setIncludeNoteTitle(
+                              v,
+                              colorValue: activeTheme.primaryText.toARGB32(),
+                            );
+                          }
+                        : null,
+                  ),
+                  SwitchListTile(
+                    key: const Key('editor_toggle_creation_date'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Include Creation Date'),
+                    subtitle: Text(formattedDate),
+                    value: comp.includeCreationDate,
+                    onChanged: hasDate
+                        ? (v) {
+                            c.setIncludeCreationDate(
+                              v,
+                              colorValue: activeTheme.secondaryText.toARGB32(),
+                            );
+                          }
+                        : null,
+                  ),
                 ],
               ),
             ),

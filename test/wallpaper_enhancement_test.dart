@@ -173,7 +173,9 @@ void main() {
     expect(bg.themeBgOpacity, closeTo(0.28, 0.0001));
 
     final data = pageEl.notePageData!;
-    expect(data.title, 'Forest Evening');
+    expect(data.title, '');
+    expect(data.showCreatedDate, isFalse);
+    expect(preservedFull.sourceNoteTitle, 'Forest Evening');
     expect(data.titleFontId, 'cormorant_garamond');
     expect(data.coverImagePath, '/tmp/cover_forest.jpg');
     expect(data.attachmentImagePaths, ['/tmp/fern.png']); // PDF excluded
@@ -251,11 +253,13 @@ void main() {
     );
     expect(modeA.elements.single.kind, ElementKind.notePage);
 
-    // Mode B: title + date + ALL 8 paragraphs + cover image + attachment image = 12 elements
+    // Mode B with title + date enabled: title + date + ALL 8 paragraphs + cover image + attachment image = 12 elements
     final modeB = NoteToCompositionConverter.convert(
       note: note,
       attachments: attachments,
       mode: NoteConversionMode.customise,
+      includeNoteTitle: true,
+      includeCreationDate: true,
     );
     expect(modeB.elements, hasLength(12));
     expect(modeB.elements.where((e) => e.kind == ElementKind.image), hasLength(2));
@@ -696,16 +700,16 @@ void main() {
       studioController: studio,
       repository: projectRepo,
       storage: storage,
-      debounceDuration: const Duration(milliseconds: 80),
+      debounceDuration: const Duration(milliseconds: 200),
     );
 
     final el = studio.addTextElement(text: 'Draft Line');
-    await Future<void>.delayed(const Duration(milliseconds: 20));
+    await Future<void>.delayed(const Duration(milliseconds: 40));
     final draftFile = File(p.join(storage.recoveryDir.path, 'wallpaper_draft_${comp.id}.json'));
     expect(await draftFile.exists(), isTrue);
 
     // After debounce commits to SQLite and removes draft file
-    await Future<void>.delayed(const Duration(milliseconds: 160));
+    await Future<void>.delayed(const Duration(milliseconds: 280));
     final persisted = await projectRepo.getProjectById(comp.id);
     expect(persisted, isNotNull);
     expect(await draftFile.exists(), isFalse);

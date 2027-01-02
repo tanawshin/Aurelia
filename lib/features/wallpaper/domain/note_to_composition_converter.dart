@@ -48,6 +48,65 @@ class NoteToCompositionConverter {
     return sections.isEmpty ? [content] : sections;
   }
 
+  /// Formats the original note's creation date cleanly without time clutter.
+  static String formatCreationDate(DateTime createdAt, {String? locale}) {
+    return DateFormat.yMMMMd(locale).format(createdAt);
+  }
+
+  /// Creates an independent, fully editable text element for the note's title.
+  static CanvasElement createNoteTitleElement({
+    required String title,
+    String fontId = 'libre_baskerville',
+    int colorValue = 0xFF403E34,
+    double y = 0.14,
+    bool shadowEnabled = false,
+  }) {
+    return CanvasElement(
+      id: _uuid.v4(),
+      kind: ElementKind.text,
+      metadataRole: 'note_title',
+      text: title.trim(),
+      fontId: fontId,
+      fontSize: 26.0,
+      fontWeight: 600,
+      colorValue: colorValue,
+      parseRichText: false,
+      x: 0.5,
+      y: y,
+      width: 0.86,
+      lineSpacing: 1.3,
+      shadowEnabled: shadowEnabled,
+    );
+  }
+
+  /// Creates an independent, fully editable text element for the note's original
+  /// creation date (never wallpaper creation date or current date).
+  static CanvasElement createCreationDateElement({
+    required DateTime createdAt,
+    String fontId = 'inter',
+    int colorValue = 0xFF6B675B,
+    double y = 0.21,
+    bool shadowEnabled = false,
+    String? locale,
+  }) {
+    return CanvasElement(
+      id: _uuid.v4(),
+      kind: ElementKind.text,
+      metadataRole: 'note_date',
+      text: formatCreationDate(createdAt, locale: locale),
+      fontId: fontId,
+      fontSize: 12.5,
+      fontWeight: 500,
+      colorValue: colorValue,
+      opacity: 0.88,
+      x: 0.5,
+      y: y,
+      width: 0.68,
+      letterSpacing: 0.6,
+      shadowEnabled: shadowEnabled,
+    );
+  }
+
   /// Generates multiple independent wallpaper compositions for a long note so
   /// no paragraph is cropped or dropped.
   static List<WallpaperComposition> convertAllSections({
@@ -59,6 +118,9 @@ class NoteToCompositionConverter {
     List<Annotation> annotations = const [],
     double aspectRatio = 9 / 19.5,
     int maxChars = 420,
+    bool includeNoteTitle = false,
+    bool includeCreationDate = false,
+    String? locale,
   }) {
     final sections = splitIntoSections(note.content, maxChars: maxChars);
     return List.generate(sections.length, (i) {
@@ -74,6 +136,9 @@ class NoteToCompositionConverter {
         sectionIndex: i,
         aspectRatio: aspectRatio,
         maxChars: maxChars,
+        includeNoteTitle: i == 0 && includeNoteTitle,
+        includeCreationDate: i == 0 && includeCreationDate,
+        locale: locale,
       );
     });
   }
@@ -90,6 +155,9 @@ class NoteToCompositionConverter {
     int sectionIndex = 0,
     double aspectRatio = 9 / 19.5,
     int maxChars = 420,
+    bool includeNoteTitle = false,
+    bool includeCreationDate = false,
+    String? locale,
   }) {
     WallpaperComposition comp;
     switch (mode) {
@@ -105,6 +173,9 @@ class NoteToCompositionConverter {
           sectionIndex: sectionIndex,
           aspectRatio: aspectRatio,
           maxChars: maxChars,
+          includeNoteTitle: includeNoteTitle,
+          includeCreationDate: includeCreationDate,
+          locale: locale,
         );
       case NoteConversionMode.customise:
       case NoteConversionMode.scratch:
@@ -115,6 +186,9 @@ class NoteToCompositionConverter {
           theme: theme,
           attachments: attachments,
           aspectRatio: aspectRatio,
+          includeNoteTitle: includeNoteTitle,
+          includeCreationDate: includeCreationDate,
+          locale: locale,
         );
     }
 
@@ -134,12 +208,16 @@ class NoteToCompositionConverter {
     required int sectionIndex,
     required double aspectRatio,
     required int maxChars,
+    required bool includeNoteTitle,
+    required bool includeCreationDate,
+    String? locale,
   }) {
     final background = _buildBackground(
       appearance: appearance,
       theme: theme,
       mode: NoteConversionMode.preserveAppearance,
     );
+    final hasBgImage = background.kind == BackgroundKind.image;
     final placementMode = appearance?.placementMode ?? 'full_note';
     final effectiveTextColor = appearance?.textColor ?? theme.primaryText.toARGB32();
     final titleFontId = typography?.titleFontId ?? 'libre_baskerville';
@@ -163,12 +241,13 @@ class NoteToCompositionConverter {
     final bodyText =
         fitMode == LayoutFitMode.section ? sections[safeIdx] : note.content;
 
+    // Keep title & creation date OUT of the embedded NotePageElementData so they
+    // never appear unless explicitly enabled — and when enabled, they are added
+    // as separate, independently editable ElementKind.text layers.
     final noteData = NotePageElementData(
-      title: safeIdx == 0 ? note.title.trim() : '',
-      createdAtLabel: safeIdx == 0
-          ? 'Created ${DateFormat.yMMMd().format(note.createdAt)}'
-          : 'Page ${safeIdx + 1} of ${sections.length}',
-      showCreatedDate: true,
+      title: '',
+      createdAtLabel: '',
+      showCreatedDate: false,
       body: bodyText,
       titleFontId: titleFontId,
       titleFontSize: 24.0,
@@ -202,8 +281,9 @@ class NoteToCompositionConverter {
       cropHeightFraction: fitMode == LayoutFitMode.crop ? 0.55 : 1.0,
     );
 
+    final trimmedTitle = note.title.trim();
     final labelText =
-        note.title.trim().isNotEmpty ? note.title.trim() : note.content.trim();
+        trimmedTitle.isNotEmpty ? trimmedTitle : note.content.trim();
 
     var pageElement = CanvasElement(
       id: _uuid.v4(),
@@ -230,8 +310,34 @@ class NoteToCompositionConverter {
       pageElement = pageElement.copyWith(scale: fitScale);
     }
 
-    final baseName =
-        note.title.trim().isEmpty ? 'Note Wallpaper' : note.title.trim();
+    final elements = <CanvasElement>[pageElement];
+    final effectiveIncludeTitle = includeNoteTitle && trimmedTitle.isNotEmpty;
+
+    if (effectiveIncludeTitle) {
+      elements.add(
+        createNoteTitleElement(
+          title: trimmedTitle,
+          fontId: titleFontId,
+          colorValue: effectiveTextColor,
+          y: 0.14,
+          shadowEnabled: hasBgImage,
+        ),
+      );
+    }
+    if (includeCreationDate) {
+      elements.add(
+        createCreationDateElement(
+          createdAt: note.createdAt,
+          fontId: bodyFontId,
+          colorValue: appearance?.textColor ?? theme.secondaryText.toARGB32(),
+          y: effectiveIncludeTitle ? 0.21 : 0.14,
+          shadowEnabled: hasBgImage,
+          locale: locale,
+        ),
+      );
+    }
+
+    final baseName = trimmedTitle.isEmpty ? 'Note Wallpaper' : trimmedTitle;
     final suffix = isPagedSection
         ? ' (Page ${safeIdx + 1}/${sections.length})'
         : ' (Preserved)';
@@ -243,7 +349,11 @@ class NoteToCompositionConverter {
       conversionMode: NoteConversionMode.preserveAppearance,
       layoutFitMode: fitMode,
       background: background,
-      elements: [pageElement],
+      elements: elements,
+      includeNoteTitle: effectiveIncludeTitle,
+      includeCreationDate: includeCreationDate,
+      sourceNoteTitle: trimmedTitle,
+      sourceNoteCreatedAtIso: note.createdAt.toIso8601String(),
     );
   }
 
@@ -255,6 +365,9 @@ class NoteToCompositionConverter {
     required MarginaliaThemeData theme,
     required List<Attachment> attachments,
     required double aspectRatio,
+    required bool includeNoteTitle,
+    required bool includeCreationDate,
+    String? locale,
   }) {
     final background = _buildBackground(
       appearance: appearance,
@@ -283,40 +396,31 @@ class NoteToCompositionConverter {
       cursorTop = (cursorTop + est.height + 0.022).clamp(0.10, 0.88);
     }
 
-    if (note.title.trim().isNotEmpty) {
+    final trimmedTitle = note.title.trim();
+    final effectiveIncludeTitle = includeNoteTitle && trimmedTitle.isNotEmpty;
+
+    if (effectiveIncludeTitle) {
       placeText(
-        CanvasElement(
-          id: _uuid.v4(),
-          kind: ElementKind.text,
-          text: note.title.trim(),
+        createNoteTitleElement(
+          title: trimmedTitle,
           fontId: titleFontId,
-          fontSize: 26.0,
-          fontWeight: 600,
           colorValue: defaultTextColor,
-          parseRichText: true,
-          x: 0.5,
-          y: 0.24,
-          width: 0.84,
           shadowEnabled: hasBgImage,
         ),
       );
     }
 
-    placeText(
-      CanvasElement(
-        id: _uuid.v4(),
-        kind: ElementKind.text,
-        text: DateFormat.yMMMMd().format(note.createdAt),
-        fontId: bodyFontId,
-        fontSize: 12.0,
-        colorValue: appearance?.textColor ?? theme.secondaryText.toARGB32(),
-        opacity: 0.82,
-        x: 0.5,
-        y: 0.30,
-        width: 0.65,
-        letterSpacing: 0.8,
-      ),
-    );
+    if (includeCreationDate) {
+      placeText(
+        createCreationDateElement(
+          createdAt: note.createdAt,
+          fontId: bodyFontId,
+          colorValue: appearance?.textColor ?? theme.secondaryText.toARGB32(),
+          shadowEnabled: hasBgImage,
+          locale: locale,
+        ),
+      );
+    }
 
     // Import ALL non-empty blocks (no truncation)
     final rawBlocks = note.content
@@ -396,13 +500,15 @@ class NoteToCompositionConverter {
 
     return WallpaperComposition(
       id: _uuid.v4(),
-      name: note.title.trim().isEmpty
-          ? 'Note Wallpaper'
-          : '${note.title.trim()} Wallpaper',
+      name: trimmedTitle.isEmpty ? 'Note Wallpaper' : '$trimmedTitle Wallpaper',
       sourceNoteId: note.id,
       conversionMode: NoteConversionMode.customise,
       background: background,
       elements: elements,
+      includeNoteTitle: effectiveIncludeTitle,
+      includeCreationDate: includeCreationDate,
+      sourceNoteTitle: trimmedTitle,
+      sourceNoteCreatedAtIso: note.createdAt.toIso8601String(),
     );
   }
 

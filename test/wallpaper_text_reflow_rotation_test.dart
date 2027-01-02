@@ -323,6 +323,11 @@ void main() {
       }
 
       expect(find.text('Preserve Note Appearance'), findsAtLeastNWidgets(1));
+      await tester.scrollUntilVisible(
+        find.text('Customise as Wallpaper'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('Customise as Wallpaper'), findsOneWidget);
       expect(find.text('Keep Original Note Layout'), findsNothing);
       expect(find.text('Open with Original Layout'), findsNothing);

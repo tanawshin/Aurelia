@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:marginalia/features/wallpaper/domain/composition_models.dart';
 import 'package:marginalia/features/wallpaper/domain/grid_alignment_engine.dart';
+import 'package:marginalia/features/wallpaper/domain/note_to_composition_converter.dart';
 import 'package:uuid/uuid.dart';
 
 /// Interactive state controller for the Aurelia Wallpaper & Visual Composition Studio.
@@ -892,13 +893,150 @@ class StudioController extends ChangeNotifier {
     notifyListeners();
   }
 
+  // --- Optional Note Title & Creation Date Toggles ---
+
+  bool get hasSourceNoteTitle =>
+      (_current.sourceNoteTitle?.trim().isNotEmpty ?? false);
+
+  bool get hasSourceNoteCreationDate => _current.sourceNoteCreatedAt != null;
+
+  /// Toggles the independent Note Title text layer on or off (undoable).
+  /// Returns `false` if enabling was requested but the original note has no title.
+  bool setIncludeNoteTitle(
+    bool include, {
+    int? colorValue,
+    String? fontId,
+  }) {
+    if (!include) {
+      final remaining = _current.elements
+          .where((e) => e.metadataRole != 'note_title')
+          .toList();
+      final removedIds = _current.elements
+          .where((e) => e.metadataRole == 'note_title')
+          .map((e) => e.id)
+          .toSet();
+      if (_selectedElementId != null && removedIds.contains(_selectedElementId)) {
+        _selectedElementId = null;
+      }
+      _multiSelectedIds.removeAll(removedIds);
+      _commit(
+        _current.copyWith(
+          elements: remaining,
+          includeNoteTitle: false,
+        ),
+      );
+      return true;
+    }
+
+    final title = _current.sourceNoteTitle?.trim() ?? '';
+    if (title.isEmpty) return false;
+
+    final existing = _current.elements
+        .where((e) => e.metadataRole == 'note_title')
+        .firstOrNull;
+    if (existing != null) {
+      _commit(_current.copyWith(includeNoteTitle: true));
+      selectElement(existing.id);
+      return true;
+    }
+
+    final titleEl = NoteToCompositionConverter.createNoteTitleElement(
+      title: title,
+      fontId: fontId ?? 'libre_baskerville',
+      colorValue: colorValue ?? 0xFF403E34,
+      y: 0.14,
+      shadowEnabled: _current.background.kind == BackgroundKind.image,
+    );
+    _commit(
+      _current.copyWith(
+        elements: [..._current.elements, titleEl],
+        includeNoteTitle: true,
+      ),
+    );
+    _multiSelectedIds.clear();
+    _selectedElementId = titleEl.id;
+    notifyListeners();
+    return true;
+  }
+
+  /// Toggles the independent Note Creation Date text layer on or off (undoable).
+  /// Returns `false` if enabling was requested but original creation date is unavailable.
+  bool setIncludeCreationDate(
+    bool include, {
+    int? colorValue,
+    String? fontId,
+    String? locale,
+  }) {
+    if (!include) {
+      final remaining = _current.elements
+          .where((e) => e.metadataRole != 'note_date')
+          .toList();
+      final removedIds = _current.elements
+          .where((e) => e.metadataRole == 'note_date')
+          .map((e) => e.id)
+          .toSet();
+      if (_selectedElementId != null && removedIds.contains(_selectedElementId)) {
+        _selectedElementId = null;
+      }
+      _multiSelectedIds.removeAll(removedIds);
+      _commit(
+        _current.copyWith(
+          elements: remaining,
+          includeCreationDate: false,
+        ),
+      );
+      return true;
+    }
+
+    final createdAt = _current.sourceNoteCreatedAt;
+    if (createdAt == null) return false;
+
+    final existing = _current.elements
+        .where((e) => e.metadataRole == 'note_date')
+        .firstOrNull;
+    if (existing != null) {
+      _commit(_current.copyWith(includeCreationDate: true));
+      selectElement(existing.id);
+      return true;
+    }
+
+    final hasTitleOnCanvas =
+        _current.elements.any((e) => e.metadataRole == 'note_title');
+    final dateEl = NoteToCompositionConverter.createCreationDateElement(
+      createdAt: createdAt,
+      fontId: fontId ?? 'inter',
+      colorValue: colorValue ?? 0xFF6B675B,
+      y: hasTitleOnCanvas ? 0.21 : 0.14,
+      shadowEnabled: _current.background.kind == BackgroundKind.image,
+      locale: locale,
+    );
+    _commit(
+      _current.copyWith(
+        elements: [..._current.elements, dateEl],
+        includeCreationDate: true,
+      ),
+    );
+    _multiSelectedIds.clear();
+    _selectedElementId = dateEl.id;
+    notifyListeners();
+    return true;
+  }
+
   void deleteSelected() {
     final ids = selectedElementIds;
     if (ids.isEmpty) return;
     final next = _current.elements.where((e) => !ids.contains(e.id)).toList();
+    final stillHasTitle = next.any((e) => e.metadataRole == 'note_title');
+    final stillHasDate = next.any((e) => e.metadataRole == 'note_date');
     _selectedElementId = null;
     _multiSelectedIds.clear();
-    _commit(_current.copyWith(elements: next));
+    _commit(
+      _current.copyWith(
+        elements: next,
+        includeNoteTitle: _current.includeNoteTitle && stillHasTitle,
+        includeCreationDate: _current.includeCreationDate && stillHasDate,
+      ),
+    );
   }
 
   void bringSelectedToFront() {

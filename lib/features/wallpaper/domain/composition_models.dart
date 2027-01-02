@@ -573,7 +573,9 @@ class CanvasElement {
     this.borderWidth = 2.0,
     // Grouping
     this.groupId,
-    // Full original note page data (Mode A & Mode C)
+    // Optional metadata role ('note_title' | 'note_date' | null)
+    this.metadataRole,
+    // Full original note page data (Mode A)
     this.notePageData,
   });
 
@@ -624,6 +626,9 @@ class CanvasElement {
   // Grouping
   final String? groupId;
 
+  // Optional Note Metadata Role ('note_title' | 'note_date' | null)
+  final String? metadataRole;
+
   // Note Page
   final NotePageElementData? notePageData;
 
@@ -633,6 +638,7 @@ class CanvasElement {
         y: (y + 0.04).clamp(0.1, 0.9),
         locked: false,
         clearGroupId: true,
+        clearMetadataRole: true,
       );
 
   CanvasElement copyWith({
@@ -670,6 +676,8 @@ class CanvasElement {
     double? borderWidth,
     String? groupId,
     bool clearGroupId = false,
+    String? metadataRole,
+    bool clearMetadataRole = false,
     NotePageElementData? notePageData,
   }) {
     return CanvasElement(
@@ -707,6 +715,8 @@ class CanvasElement {
       borderColorValue: borderColorValue ?? this.borderColorValue,
       borderWidth: borderWidth ?? this.borderWidth,
       groupId: clearGroupId ? null : (groupId ?? this.groupId),
+      metadataRole:
+          clearMetadataRole ? null : (metadataRole ?? this.metadataRole),
       notePageData: notePageData ?? this.notePageData,
     );
   }
@@ -746,6 +756,7 @@ class CanvasElement {
         'borderColorValue': borderColorValue,
         'borderWidth': borderWidth,
         'groupId': groupId,
+        'metadataRole': metadataRole,
         'notePageData': notePageData?.toJson(),
       };
 
@@ -793,6 +804,7 @@ class CanvasElement {
         borderColorValue: (json['borderColorValue'] as int?) ?? 0xFF829477,
         borderWidth: (json['borderWidth'] as num?)?.toDouble() ?? 2.0,
         groupId: json['groupId'] as String?,
+        metadataRole: json['metadataRole'] as String?,
         notePageData: json['notePageData'] != null
             ? NotePageElementData.fromJson(
                 json['notePageData'] as Map<String, dynamic>,
@@ -848,6 +860,10 @@ class WallpaperComposition {
     this.gridSettings = const GridSettings(),
     this.originalSnapshotJson,
     this.outputResolution = '1080p',
+    this.includeNoteTitle = false,
+    this.includeCreationDate = false,
+    this.sourceNoteTitle,
+    this.sourceNoteCreatedAtIso,
   });
 
   final String id;
@@ -866,6 +882,16 @@ class WallpaperComposition {
   final String? originalSnapshotJson;
   /// 1080p | 1440p | device
   final String outputResolution;
+  /// Optional note metadata toggles (both OFF by default)
+  final bool includeNoteTitle;
+  final bool includeCreationDate;
+  /// Original note metadata snapshot (read-only reference, never invented)
+  final String? sourceNoteTitle;
+  final String? sourceNoteCreatedAtIso;
+
+  DateTime? get sourceNoteCreatedAt => sourceNoteCreatedAtIso != null
+      ? DateTime.tryParse(sourceNoteCreatedAtIso!)
+      : null;
 
   double resolvedAspectRatio(Size deviceSize) {
     switch (aspectPreset) {
@@ -903,6 +929,10 @@ class WallpaperComposition {
     GridSettings? gridSettings,
     String? originalSnapshotJson,
     String? outputResolution,
+    bool? includeNoteTitle,
+    bool? includeCreationDate,
+    String? sourceNoteTitle,
+    String? sourceNoteCreatedAtIso,
   }) {
     return WallpaperComposition(
       id: id ?? this.id,
@@ -919,6 +949,11 @@ class WallpaperComposition {
       gridSettings: gridSettings ?? this.gridSettings,
       originalSnapshotJson: originalSnapshotJson ?? this.originalSnapshotJson,
       outputResolution: outputResolution ?? this.outputResolution,
+      includeNoteTitle: includeNoteTitle ?? this.includeNoteTitle,
+      includeCreationDate: includeCreationDate ?? this.includeCreationDate,
+      sourceNoteTitle: sourceNoteTitle ?? this.sourceNoteTitle,
+      sourceNoteCreatedAtIso:
+          sourceNoteCreatedAtIso ?? this.sourceNoteCreatedAtIso,
     );
   }
 
@@ -939,6 +974,10 @@ class WallpaperComposition {
         'gridSettings': gridSettings.toJson(),
         'originalSnapshotJson': originalSnapshotJson,
         'outputResolution': outputResolution,
+        'includeNoteTitle': includeNoteTitle,
+        'includeCreationDate': includeCreationDate,
+        'sourceNoteTitle': sourceNoteTitle,
+        'sourceNoteCreatedAtIso': sourceNoteCreatedAtIso,
       };
 
   factory WallpaperComposition.fromJsonString(String raw) =>
@@ -978,5 +1017,9 @@ class WallpaperComposition {
             : const GridSettings(),
         originalSnapshotJson: json['originalSnapshotJson'] as String?,
         outputResolution: (json['outputResolution'] as String?) ?? '1080p',
+        includeNoteTitle: (json['includeNoteTitle'] as bool?) ?? false,
+        includeCreationDate: (json['includeCreationDate'] as bool?) ?? false,
+        sourceNoteTitle: json['sourceNoteTitle'] as String?,
+        sourceNoteCreatedAtIso: json['sourceNoteCreatedAtIso'] as String?,
       );
 }

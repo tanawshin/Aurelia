@@ -36,6 +36,8 @@ class _NoteConversionModeScreenState extends ConsumerState<NoteConversionModeScr
 
   LayoutFitMode _fitMode = LayoutFitMode.scaleToFit;
   int _sectionIndex = 0;
+  bool _includeNoteTitle = false;
+  bool _includeCreationDate = false;
 
   @override
   void initState() {
@@ -85,6 +87,8 @@ class _NoteConversionModeScreenState extends ConsumerState<NoteConversionModeScr
       mode: mode,
       fitMode: _fitMode,
       sectionIndex: _sectionIndex,
+      includeNoteTitle: _includeNoteTitle,
+      includeCreationDate: _includeCreationDate,
     );
     context.push('/wallpaper-studio/editor', extra: comp);
   }
@@ -102,6 +106,8 @@ class _NoteConversionModeScreenState extends ConsumerState<NoteConversionModeScr
         theme: theme,
         attachments: _attachments,
         annotations: _annotations,
+        includeNoteTitle: _includeNoteTitle,
+        includeCreationDate: _includeCreationDate,
       );
       final repo = ref.read(wallpaperProjectRepositoryProvider);
       for (final page in pages) {
@@ -142,6 +148,9 @@ class _NoteConversionModeScreenState extends ConsumerState<NoteConversionModeScr
 
     final isLong = NoteToCompositionConverter.isLongNote(note);
     final sections = NoteToCompositionConverter.splitIntoSections(note.content);
+    final hasTitle = note.title.trim().isNotEmpty;
+    final formattedDate =
+        NoteToCompositionConverter.formatCreationDate(note.createdAt);
 
     return Scaffold(
       backgroundColor: theme.primaryBg,
@@ -159,6 +168,51 @@ class _NoteConversionModeScreenState extends ConsumerState<NoteConversionModeScr
             style: Theme.of(context).textTheme.bodySmall,
           ),
           const SizedBox(height: 16),
+
+          // Compact Optional Note Details (Title & Creation Date — both OFF by default)
+          PaperCard(
+            theme: theme,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Optional Note Details',
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Added as independently movable & editable text layers when enabled.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                SwitchListTile(
+                  key: const Key('toggle_include_note_title'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Include Note Title'),
+                  subtitle: Text(
+                    hasTitle ? note.title.trim() : 'This note has no title',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  value: hasTitle && _includeNoteTitle,
+                  onChanged: hasTitle
+                      ? (v) => setState(() => _includeNoteTitle = v)
+                      : null,
+                ),
+                SwitchListTile(
+                  key: const Key('toggle_include_creation_date'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Include Creation Date'),
+                  subtitle: Text(formattedDate),
+                  value: _includeCreationDate,
+                  onChanged: (v) => setState(() => _includeCreationDate = v),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
 
           // Mode A: Preserve Note Appearance (with proportional fit/crop/section controls)
           PaperCard(
