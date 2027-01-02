@@ -449,6 +449,8 @@ class MarginaliaThemeData {
         backgroundColor: cardBg,
         indicatorColor: highlightColor,
         elevation: 0,
+        height: 64,
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return TextStyle(
@@ -462,7 +464,7 @@ class MarginaliaThemeData {
           final selected = states.contains(WidgetState.selected);
           return IconThemeData(
             color: selected ? effFocusBorder : effSecondaryText,
-            size: 22,
+            size: 25,
           );
         }),
       ),
