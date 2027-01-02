@@ -35,12 +35,16 @@ class RichFormatToggleButton extends StatelessWidget {
     final defaultIconColor =
         inactiveIconColor ?? Theme.of(context).colorScheme.onSurface;
 
-    return Tooltip(
-      message: isMixed ? '$tooltip (Mixed)' : tooltip,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(8),
-        onTap: onTap,
-        child: Container(
+    return Focus(
+      canRequestFocus: false,
+      descendantsAreFocusable: false,
+      child: Tooltip(
+        message: isMixed ? '$tooltip (Mixed)' : tooltip,
+        child: InkWell(
+          canRequestFocus: false,
+          borderRadius: BorderRadius.circular(8),
+          onTap: onTap,
+          child: Container(
           width: 36,
           height: 32,
           margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
@@ -81,6 +85,7 @@ class RichFormatToggleButton extends StatelessWidget {
                   ),
                 ),
             ],
+          ),
           ),
         ),
       ),

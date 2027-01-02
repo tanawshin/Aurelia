@@ -593,8 +593,11 @@ class RichTextDocument {
     if (st.strikethrough && !decorations.contains(TextDecoration.lineThrough)) {
       decorations.add(TextDecoration.lineThrough);
     }
+    final boldWeight = (base.fontWeight != null && base.fontWeight!.value >= 600)
+        ? FontWeight.w800
+        : FontWeight.w700;
     return base.copyWith(
-      fontWeight: st.bold ? FontWeight.w700 : base.fontWeight,
+      fontWeight: st.bold ? boldWeight : base.fontWeight,
       fontStyle: st.italic ? FontStyle.italic : base.fontStyle,
       decoration: decorations.isEmpty
           ? TextDecoration.none

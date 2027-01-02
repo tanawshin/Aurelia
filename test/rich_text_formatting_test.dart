@@ -199,6 +199,37 @@ void main() {
 
       ctrl.dispose();
     });
+
+    test('preserves toggled Bold when focusing an empty field and escalates weight on semi-bold fonts', () {
+      final ctrl = RichTextEditingController();
+      // Initially unfocused (invalid selection -1)
+      ctrl.toggleBold();
+      expect(ctrl.boldState, FormatToggleState.on);
+
+      // Focus moves selection from invalid (-1) to collapsed (0)
+      ctrl.value = const TextEditingValue(
+        text: '',
+        selection: TextSelection.collapsed(offset: 0),
+      );
+      expect(ctrl.boldState, FormatToggleState.on);
+
+      // Typing now applies Bold
+      ctrl.value = const TextEditingValue(
+        text: 'Aurelia',
+        selection: TextSelection.collapsed(offset: 7),
+      );
+      expect(ctrl.document.styleAt(0), const RichTextStyleFlags(bold: true));
+      expect(ctrl.document.styleAt(6), const RichTextStyleFlags(bold: true));
+
+      // Semi-bold base style (w600) escalates bold span to w800 for clear contrast
+      final span = ctrl.document.buildTextSpan(
+        baseStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+      );
+      final child = span.children!.first as TextSpan;
+      expect(child.style?.fontWeight, FontWeight.w800);
+
+      ctrl.dispose();
+    });
   });
 
   group('NoteEditorScreen Bold & Italic Persistence', () {

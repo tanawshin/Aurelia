@@ -102,8 +102,14 @@ class RichTextEditingController extends TextEditingController {
       );
       _lastSyncedSelection = newValue.selection;
     } else if (newValue.selection != _lastSyncedSelection) {
+      final prevSel = _lastSyncedSelection;
       _lastSyncedSelection = newValue.selection;
-      if (newValue.selection.isValid && newValue.selection.isCollapsed) {
+      final movedToNewOffset = prevSel.isValid &&
+          newValue.selection.isValid &&
+          newValue.selection.isCollapsed &&
+          (!prevSel.isCollapsed ||
+              prevSel.baseOffset != newValue.selection.baseOffset);
+      if (movedToNewOffset) {
         _typingStyle = _document.styleForCollapsedCursor(
           newValue.selection.baseOffset,
         );

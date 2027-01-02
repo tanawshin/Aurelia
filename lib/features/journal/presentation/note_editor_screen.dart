@@ -479,6 +479,7 @@ class _NoteEditorScreenState extends ConsumerState<NoteEditorScreen> {
                                     message: 'Undo',
                                     child: InkWell(
                                       key: const Key('note_format_undo'),
+                                      canRequestFocus: false,
                                       borderRadius: BorderRadius.circular(8),
                                       onTap: _contentController.canUndo
                                           ? _contentController.undo
@@ -499,6 +500,7 @@ class _NoteEditorScreenState extends ConsumerState<NoteEditorScreen> {
                                     message: 'Redo',
                                     child: InkWell(
                                       key: const Key('note_format_redo'),
+                                      canRequestFocus: false,
                                       borderRadius: BorderRadius.circular(8),
                                       onTap: _contentController.canRedo
                                           ? _contentController.redo

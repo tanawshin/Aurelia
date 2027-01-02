@@ -271,6 +271,7 @@ class _WallpaperEditorScreenState extends ConsumerState<WallpaperEditorScreen> {
                           message: 'Undo',
                           child: InkWell(
                             key: const Key('wp_rich_undo'),
+                            canRequestFocus: false,
                             borderRadius: BorderRadius.circular(8),
                             onTap: ctrl.canUndo ? ctrl.undo : null,
                             child: Padding(
@@ -293,6 +294,7 @@ class _WallpaperEditorScreenState extends ConsumerState<WallpaperEditorScreen> {
                           message: 'Redo',
                           child: InkWell(
                             key: const Key('wp_rich_redo'),
+                            canRequestFocus: false,
                             borderRadius: BorderRadius.circular(8),
                             onTap: ctrl.canRedo ? ctrl.redo : null,
                             child: Padding(
