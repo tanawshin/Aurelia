@@ -3,12 +3,12 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
-import 'package:marginalia/core/fonts/aurelia_fonts.dart';
 import 'package:marginalia/features/wallpaper/domain/composition_models.dart';
 import 'package:marginalia/features/wallpaper/domain/grid_alignment_engine.dart';
 import 'package:marginalia/features/wallpaper/domain/note_rich_text_parser.dart';
 import 'package:marginalia/features/wallpaper/domain/studio_controller.dart';
 import 'package:marginalia/features/wallpaper/domain/studio_presets.dart';
+import 'package:marginalia/features/wallpaper/domain/text_layout_metrics.dart';
 import 'package:marginalia/features/wallpaper/presentation/note_page_renderer.dart';
 
 /// Shared resolution-independent canvas used identically by:
@@ -143,7 +143,7 @@ class CompositionCanvasWidget extends StatelessWidget {
                       );
                     }),
 
-                    // 5. Visual-only Grid, Margin, Boundary & Dynamic Alignment Guides (NEVER exported)
+                    // 5. Visual-only Grid, Margin, Boundary, Alignment & Rotation Guides (NEVER exported)
                     if (interactive && controller != null)
                       Positioned.fill(
                         child: IgnorePointer(
@@ -151,6 +151,8 @@ class CompositionCanvasWidget extends StatelessWidget {
                             painter: _GridAndGuidesPainter(
                               settings: controller!.gridSettings,
                               activeGuides: controller!.activeGuides,
+                              activeRotationGuide:
+                                  controller!.activeRotationGuide,
                             ),
                           ),
                         ),
@@ -176,7 +178,12 @@ class _CenteredAtDelegate extends SingleChildLayoutDelegate {
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      constraints.loosen();
+      const BoxConstraints(
+        minWidth: 0,
+        maxWidth: double.infinity,
+        minHeight: 0,
+        maxHeight: double.infinity,
+      );
 
   @override
   Offset getPositionForChild(Size size, Size childSize) {
@@ -463,29 +470,35 @@ class _ElementLayerState extends State<_ElementLayer> {
               : const Color(0xFF829477));
       final isTextLike =
           el.kind == ElementKind.text || el.kind == ElementKind.notePage;
+      const double handleMargin = 14.0;
 
       content = Stack(
         clipBehavior: Clip.none,
         children: [
-          Container(
-            decoration: BoxDecoration(
-              border: Border.all(
-                color: borderColor,
-                width: widget.isGrouped ? 2.0 : 1.5,
+          Padding(
+            padding: const EdgeInsets.all(handleMargin),
+            child: Container(
+              key: ValueKey('selection_box_${el.id}'),
+              decoration: BoxDecoration(
+                border: Border.all(
+                  color: borderColor,
+                  width: widget.isGrouped ? 2.0 : 1.5,
+                ),
+                borderRadius: BorderRadius.circular(8),
               ),
-              borderRadius: BorderRadius.circular(8),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: content,
             ),
-            padding: const EdgeInsets.all(4),
-            child: content,
           ),
 
           if (widget.showHandles) ...[
             // Top-right: Font-Size Scaling Handle ("Aa") for text/notePage
             if (isTextLike)
               Positioned(
-                top: -12,
-                right: -12,
+                top: 2,
+                right: 2,
                 child: GestureDetector(
+                  key: ValueKey('font_scale_${el.id}'),
                   behavior: HitTestBehavior.opaque,
                   onPanStart: (_) {
                     _beforeGesture = widget.controller?.composition;
@@ -494,8 +507,10 @@ class _ElementLayerState extends State<_ElementLayer> {
                   onPanUpdate: (details) {
                     final deltaPt =
                         (details.delta.dx - details.delta.dy) * 0.25;
-                    _handleStartValue = (_handleStartValue + deltaPt).clamp(8.0, 96.0);
-                    widget.controller?.scaleFontSizeLive(el.id, _handleStartValue);
+                    _handleStartValue =
+                        (_handleStartValue + deltaPt).clamp(8.0, 96.0);
+                    widget.controller
+                        ?.scaleFontSizeLive(el.id, _handleStartValue);
                   },
                   onPanEnd: (_) {
                     if (_beforeGesture != null) {
@@ -524,24 +539,26 @@ class _ElementLayerState extends State<_ElementLayer> {
                 ),
               ),
 
-            // Right-edge: Text-Box Width Resize Handle (reflows wrapping only)
+            // Left-edge: Text-Box Width Resize Handle (dynamic reflow only)
             if (isTextLike)
               Positioned(
-                right: -8,
-                top: 0,
-                bottom: 0,
+                left: 6,
+                top: handleMargin,
+                bottom: handleMargin,
                 child: Center(
                   child: GestureDetector(
+                    key: ValueKey('resize_left_${el.id}'),
                     behavior: HitTestBehavior.opaque,
                     onPanStart: (_) {
                       _beforeGesture = widget.controller?.composition;
                       _handleStartValue = el.width;
                     },
                     onPanUpdate: (details) {
-                      final deltaFrac =
-                          (details.delta.dx * 2.0) / widget.canvasSize.width;
+                      final safeScale = el.scale.clamp(0.3, 3.5);
+                      final deltaFrac = (-details.delta.dx * 2.0) /
+                          (widget.canvasSize.width * safeScale);
                       _handleStartValue =
-                          (_handleStartValue + deltaFrac).clamp(0.20, 0.96);
+                          (_handleStartValue + deltaFrac).clamp(0.14, 0.96);
                       widget.controller
                           ?.resizeTextBoxWidthLive(el.id, _handleStartValue);
                     },
@@ -552,14 +569,69 @@ class _ElementLayerState extends State<_ElementLayer> {
                       }
                     },
                     child: Container(
-                      width: 10,
-                      height: 30,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(5),
-                        border: Border.all(
-                          color: const Color(0xFF829477),
-                          width: 1.4,
+                      width: 14,
+                      height: 36,
+                      alignment: Alignment.center,
+                      child: Container(
+                        width: 6,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(
+                            color: const Color(0xFF829477),
+                            width: 1.4,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+
+            // Right-edge: Text-Box Width Resize Handle (dynamic reflow only)
+            if (isTextLike)
+              Positioned(
+                right: 6,
+                top: handleMargin,
+                bottom: handleMargin,
+                child: Center(
+                  child: GestureDetector(
+                    key: ValueKey('resize_right_${el.id}'),
+                    behavior: HitTestBehavior.opaque,
+                    onPanStart: (_) {
+                      _beforeGesture = widget.controller?.composition;
+                      _handleStartValue = el.width;
+                    },
+                    onPanUpdate: (details) {
+                      final safeScale = el.scale.clamp(0.3, 3.5);
+                      final deltaFrac = (details.delta.dx * 2.0) /
+                          (widget.canvasSize.width * safeScale);
+                      _handleStartValue =
+                          (_handleStartValue + deltaFrac).clamp(0.14, 0.96);
+                      widget.controller
+                          ?.resizeTextBoxWidthLive(el.id, _handleStartValue);
+                    },
+                    onPanEnd: (_) {
+                      if (_beforeGesture != null) {
+                        widget.controller?.endTransformGesture(_beforeGesture!);
+                        _beforeGesture = null;
+                      }
+                    },
+                    child: Container(
+                      width: 14,
+                      height: 36,
+                      alignment: Alignment.center,
+                      child: Container(
+                        width: 6,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(
+                            color: const Color(0xFF829477),
+                            width: 1.4,
+                          ),
                         ),
                       ),
                     ),
@@ -569,9 +641,10 @@ class _ElementLayerState extends State<_ElementLayer> {
 
             // Bottom-right: Visual Element Scale Handle (all elements)
             Positioned(
-              bottom: -11,
-              right: -11,
+              bottom: 2,
+              right: 2,
               child: GestureDetector(
+                key: ValueKey('element_scale_${el.id}'),
                 behavior: HitTestBehavior.opaque,
                 onPanStart: (_) {
                   _beforeGesture = widget.controller?.composition;
@@ -591,8 +664,8 @@ class _ElementLayerState extends State<_ElementLayer> {
                   }
                 },
                 child: Container(
-                  width: 22,
-                  height: 22,
+                  width: 24,
+                  height: 24,
                   decoration: BoxDecoration(
                     color: const Color(0xFF8B7058),
                     shape: BoxShape.circle,
@@ -600,29 +673,29 @@ class _ElementLayerState extends State<_ElementLayer> {
                   ),
                   child: const Icon(
                     Icons.open_in_full_rounded,
-                    size: 12,
+                    size: 13,
                     color: Colors.white,
                   ),
                 ),
               ),
             ),
 
-            // Bottom-left: Rotate Handle (all elements)
+            // Bottom-left: Rotate Handle with Magnetic Angle Snapping (all elements)
             Positioned(
-              bottom: -11,
-              left: -11,
+              bottom: 2,
+              left: 2,
               child: GestureDetector(
+                key: ValueKey('rotate_handle_${el.id}'),
                 behavior: HitTestBehavior.opaque,
                 onPanStart: (_) {
                   _beforeGesture = widget.controller?.composition;
                   _handleStartValue = el.rotation;
                 },
                 onPanUpdate: (details) {
-                  _handleStartValue += details.delta.dx * 0.015;
-                  widget.controller?.updateElement(
-                    el.copyWith(rotation: _handleStartValue),
-                    recordHistory: false,
-                  );
+                  _handleStartValue +=
+                      (details.delta.dx - details.delta.dy * 0.35) * 0.015;
+                  widget.controller
+                      ?.rotateElementLive(el.id, _handleStartValue);
                 },
                 onPanEnd: (_) {
                   if (_beforeGesture != null) {
@@ -631,8 +704,8 @@ class _ElementLayerState extends State<_ElementLayer> {
                   }
                 },
                 child: Container(
-                  width: 22,
-                  height: 22,
+                  width: 24,
+                  height: 24,
                   decoration: BoxDecoration(
                     color: const Color(0xFF403E34),
                     shape: BoxShape.circle,
@@ -640,7 +713,7 @@ class _ElementLayerState extends State<_ElementLayer> {
                   ),
                   child: const Icon(
                     Icons.rotate_right_rounded,
-                    size: 13,
+                    size: 14,
                     color: Colors.white,
                   ),
                 ),
@@ -655,8 +728,10 @@ class _ElementLayerState extends State<_ElementLayer> {
       opacity: el.opacity.clamp(0.05, 1.0),
       child: Transform.rotate(
         angle: el.rotation,
+        alignment: Alignment.center,
         child: Transform.scale(
           scale: el.scale,
+          alignment: Alignment.center,
           child: content,
         ),
       ),
@@ -748,72 +823,47 @@ class _ElementLayerState extends State<_ElementLayer> {
   }
 
   Widget _buildTextElement(CanvasElement el, double maxW) {
-    final font = AureliaFonts.byId(el.fontId);
-    final align = switch (el.textAlign) {
-      'left' => TextAlign.left,
-      'right' => TextAlign.right,
-      _ => TextAlign.center,
-    };
-    final weight = FontWeight.values.firstWhere(
-      (w) => w.value == el.fontWeight,
-      orElse: () => FontWeight.w400,
+    final layout = TextLayoutMetrics.measureTextElement(
+      el,
+      containerWidth: maxW,
     );
-    final display = font.isDisplayCaps ? el.text.toUpperCase() : el.text;
 
-    final baseStyle = font
-        .apply(
-          fontSize: el.fontSize,
-          fontWeight: weight,
-          color: Color(el.colorValue),
-          height: el.lineSpacing,
-          letterSpacing: el.letterSpacing,
-        )
-        .copyWith(
-          fontStyle: el.italic ? FontStyle.italic : font.fontStyle,
-          decoration:
-              el.underline ? TextDecoration.underline : TextDecoration.none,
-          shadows: el.shadowEnabled
-              ? const [
-                  Shadow(
-                    blurRadius: 8,
-                    color: Colors.black54,
-                    offset: Offset(0, 2),
-                  ),
-                ]
-              : null,
-        );
-
-    Widget buildInner(TextStyle style) {
-      if (el.parseRichText) {
-        return RichText(
-          textAlign: align,
-          text: NoteRichTextParser.buildTextSpan(
-            text: display,
-            baseStyle: style,
-            headingStyle: style.copyWith(fontWeight: FontWeight.w700),
-            quoteAccentColor: Color(el.borderColorValue),
-            forceItalic: el.italic,
-            forceUnderline: el.underline,
-          ),
-        );
-      }
-      return Text(display, textAlign: align, style: style);
+    Widget buildRich(TextSpan span) {
+      return RichText(
+        textAlign: layout.textAlign,
+        softWrap: true,
+        textHeightBehavior: const TextHeightBehavior(
+          applyHeightToFirstAscent: true,
+          applyHeightToLastDescent: true,
+        ),
+        text: span,
+      );
     }
 
-    Widget textWidget = buildInner(baseStyle);
+    Widget textWidget = buildRich(layout.textSpan);
 
     // Optional text outline / stroke rendered cleanly underneath fill text
     if (el.strokeWidth > 0.2) {
-      final strokeStyle = baseStyle.copyWith(
+      final strokeStyle = layout.baseStyle.copyWith(
         color: null,
         foreground: Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = el.strokeWidth
           ..color = Color(el.strokeColorValue ?? 0xFF000000),
       );
+      final strokeSpan = el.parseRichText
+          ? NoteRichTextParser.buildTextSpan(
+              text: layout.textSpan.toPlainText(),
+              baseStyle: strokeStyle,
+              headingStyle: strokeStyle.copyWith(fontWeight: FontWeight.w700),
+              quoteAccentColor: Color(el.strokeColorValue ?? 0xFF000000),
+              forceItalic: el.italic,
+              forceUnderline: el.underline,
+            )
+          : TextSpan(text: layout.textSpan.toPlainText(), style: strokeStyle);
       textWidget = Stack(
         children: [
-          buildInner(strokeStyle),
+          buildRich(strokeSpan),
           textWidget,
         ],
       );
@@ -824,8 +874,8 @@ class _ElementLayerState extends State<_ElementLayer> {
           Color(el.textBgColorValue).withValues(alpha: el.textBgOpacity);
       textWidget = Container(
         padding: EdgeInsets.symmetric(
-          horizontal: el.textBgStyle == TextBgStyle.highlight ? 8 : 14,
-          vertical: el.textBgStyle == TextBgStyle.highlight ? 4 : 10,
+          horizontal: layout.paddingH,
+          vertical: layout.paddingV,
         ),
         decoration: BoxDecoration(
           color: bgColor,
@@ -837,8 +887,12 @@ class _ElementLayerState extends State<_ElementLayer> {
       );
     }
 
-    return SizedBox(
-      width: maxW,
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        minWidth: layout.containerWidth,
+        maxWidth: layout.containerWidth,
+        minHeight: layout.contentHeight,
+      ),
       child: textWidget,
     );
   }
@@ -1005,10 +1059,12 @@ class _GridAndGuidesPainter extends CustomPainter {
   _GridAndGuidesPainter({
     required this.settings,
     required this.activeGuides,
+    this.activeRotationGuide,
   });
 
   final GridSettings settings;
   final List<AlignmentGuideLine> activeGuides;
+  final RotationGuideState? activeRotationGuide;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1094,10 +1150,68 @@ class _GridAndGuidesPainter extends CustomPainter {
         canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
       }
     }
+
+    // 5. Temporary Visual Rotation Angle Guide & Degree Pill (rotation only)
+    final rot = activeRotationGuide;
+    if (rot != null) {
+      final cx = rot.centerX * size.width;
+      final cy = rot.centerY * size.height;
+      final guideColor = rot.isSnapped
+          ? const Color(0xFF829477)
+          : const Color(0xFFFFFDF6).withValues(alpha: 0.72);
+      final lineLength = math.max(size.width, size.height) * 0.9;
+      final dx = math.cos(rot.angleRadians) * lineLength;
+      final dy = math.sin(rot.angleRadians) * lineLength;
+
+      canvas.drawLine(
+        Offset(cx - dx, cy - dy),
+        Offset(cx + dx, cy + dy),
+        Paint()
+          ..color = guideColor
+          ..strokeWidth = rot.isSnapped ? 1.8 : 1.0,
+      );
+      canvas.drawCircle(
+        Offset(cx, cy),
+        3.5,
+        Paint()..color = guideColor,
+      );
+
+      final degLabel = '${rot.degrees.round() % 360}°';
+      final tp = TextPainter(
+        text: TextSpan(
+          text: degLabel,
+          style: const TextStyle(
+            color: Color(0xFFFFFDF6),
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+
+      final pillW = tp.width + 14;
+      final pillH = tp.height + 8;
+      final pillLeft = (cx - pillW / 2).clamp(8.0, size.width - pillW - 8.0);
+      final pillTop = (cy - 44.0).clamp(8.0, size.height - pillH - 8.0);
+      final rrect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(pillLeft, pillTop, pillW, pillH),
+        const Radius.circular(10),
+      );
+      canvas.drawRRect(
+        rrect,
+        Paint()
+          ..color = rot.isSnapped
+              ? const Color(0xFF5F7255)
+              : const Color(0xFF403E34).withValues(alpha: 0.88),
+      );
+      tp.paint(canvas, Offset(pillLeft + 7, pillTop + 4));
+      tp.dispose();
+    }
   }
 
   @override
   bool shouldRepaint(covariant _GridAndGuidesPainter oldDelegate) =>
       oldDelegate.settings != settings ||
-      oldDelegate.activeGuides != activeGuides;
+      oldDelegate.activeGuides != activeGuides ||
+      oldDelegate.activeRotationGuide != activeRotationGuide;
 }

@@ -44,11 +44,11 @@ void main() {
 
     final layoutPage2 = NoteToCompositionConverter.convert(
       note: note,
-      mode: NoteConversionMode.keepLayout,
+      mode: NoteConversionMode.preserveAppearance,
       fitMode: LayoutFitMode.section,
       sectionIndex: 1,
     );
-    expect(layoutPage2.conversionMode, NoteConversionMode.keepLayout);
+    expect(layoutPage2.conversionMode, NoteConversionMode.preserveAppearance);
     expect(layoutPage2.name, contains('Page 2/'));
   });
 

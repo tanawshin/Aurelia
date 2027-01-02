@@ -13,9 +13,8 @@ import 'package:marginalia/features/wallpaper/domain/composition_models.dart';
 import 'package:marginalia/features/wallpaper/domain/note_to_composition_converter.dart';
 
 /// Lets the user choose how an existing Aurelia note is converted into a wallpaper:
-/// 1. Preserve Note Appearance
-/// 2. Customise as Wallpaper
-/// 3. Keep Original Note Layout (with Scale/Crop/Section/Multi-page options for long notes)
+/// 1. Preserve Note Appearance (with proportional fit/crop/section options)
+/// 2. Customise as Wallpaper (independent reflowable & rotatable Story layers)
 class NoteConversionModeScreen extends ConsumerStatefulWidget {
   const NoteConversionModeScreen({super.key, required this.noteId});
 
@@ -161,41 +160,20 @@ class _NoteConversionModeScreenState extends ConsumerState<NoteConversionModeScr
           ),
           const SizedBox(height: 16),
 
-          _ModeCard(
-            theme: theme,
-            icon: Icons.auto_stories_outlined,
-            title: 'Preserve Note Appearance',
-            description: 'Keep the original look of your note.',
-            detail:
-                'Retains your active theme, background image & filters, fonts, sizes, weights, rich text, cover, attachments, and annotations — without any app toolbars.',
-            onTap: () => _openMode(NoteConversionMode.preserveAppearance),
-          ),
-          const SizedBox(height: 12),
-
-          _ModeCard(
-            theme: theme,
-            icon: Icons.auto_awesome_mosaic_outlined,
-            title: 'Customise as Wallpaper',
-            description: 'Turn your note into a creative composition.',
-            detail:
-                'Imports title, date, every heading, quotation, paragraph, and photo as independently movable Story layers.',
-            onTap: () => _openMode(NoteConversionMode.customise),
-          ),
-          const SizedBox(height: 12),
-
+          // Mode A: Preserve Note Appearance (with proportional fit/crop/section controls)
           PaperCard(
             theme: theme,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 InkWell(
-                  onTap: () => _openMode(NoteConversionMode.keepLayout),
+                  onTap: () => _openMode(NoteConversionMode.preserveAppearance),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       CircleAvatar(
                         backgroundColor: theme.highlightColor,
-                        child: Icon(Icons.view_quilt_outlined,
+                        child: Icon(Icons.auto_stories_outlined,
                             color: theme.primaryAccent),
                       ),
                       const SizedBox(width: 14),
@@ -203,12 +181,17 @@ class _NoteConversionModeScreenState extends ConsumerState<NoteConversionModeScr
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('Keep Original Note Layout',
+                            Text('Preserve Note Appearance',
                                 style: Theme.of(context).textTheme.titleMedium),
                             const SizedBox(height: 2),
                             Text(
-                              'Preserve the original page arrangement and proportions.',
+                              'Keep the original look of your note.',
                               style: Theme.of(context).textTheme.bodyMedium,
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Retains your active theme, background image & filters, fonts, sizes, weights, rich text, cover, attachments, and annotations — without any app toolbars.',
+                              style: Theme.of(context).textTheme.bodySmall,
                             ),
                           ],
                         ),
@@ -275,13 +258,26 @@ class _NoteConversionModeScreenState extends ConsumerState<NoteConversionModeScr
                         label: Text('Create All ${sections.length} Pages'),
                       ),
                     FilledButton.tonal(
-                      onPressed: () => _openMode(NoteConversionMode.keepLayout),
-                      child: const Text('Open with Original Layout'),
+                      onPressed: () =>
+                          _openMode(NoteConversionMode.preserveAppearance),
+                      child: const Text('Preserve Note Appearance'),
                     ),
                   ],
                 ),
               ],
             ),
+          ),
+          const SizedBox(height: 14),
+
+          // Mode B: Customise as Wallpaper
+          _ModeCard(
+            theme: theme,
+            icon: Icons.auto_awesome_mosaic_outlined,
+            title: 'Customise as Wallpaper',
+            description: 'Turn your note into a creative composition.',
+            detail:
+                'Imports title, date, every heading, quotation, paragraph, and photo as independently movable, dynamically reflowable, and rotatable Story layers.',
+            onTap: () => _openMode(NoteConversionMode.customise),
           ),
         ],
       ),

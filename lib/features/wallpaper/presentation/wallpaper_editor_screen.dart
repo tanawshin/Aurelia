@@ -796,8 +796,8 @@ class _WallpaperEditorScreenState extends ConsumerState<WallpaperEditorScreen> {
                     style: Theme.of(context).textTheme.labelLarge,
                   ),
                   Slider(
-                    value: el.width.clamp(0.20, 0.96),
-                    min: 0.20,
+                    value: el.width.clamp(0.14, 0.96),
+                    min: 0.14,
                     max: 0.96,
                     onChanged: (v) => c.resizeTextBoxWidthLive(el.id, v),
                   ),
@@ -1536,7 +1536,7 @@ class _WallpaperEditorScreenState extends ConsumerState<WallpaperEditorScreen> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Snap Sensitivity (${(g.snapSensitivity * 1000).round()}‰)',
+                    'Position Snap Sensitivity (${(g.snapSensitivity * 1000).round()}‰)',
                   ),
                   Slider(
                     value: g.snapSensitivity.clamp(0.008, 0.045),
@@ -1545,6 +1545,29 @@ class _WallpaperEditorScreenState extends ConsumerState<WallpaperEditorScreen> {
                     onChanged: (v) =>
                         c.updateGridSettings(g.copyWith(snapSensitivity: v)),
                   ),
+                  const Divider(),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Magnetic Rotation Snapping'),
+                    subtitle: const Text('Snap to 0°, 45°, 90°, 135°, 180°…'),
+                    value: g.snapToRotation,
+                    onChanged: (v) =>
+                        c.updateGridSettings(g.copyWith(snapToRotation: v)),
+                  ),
+                  if (g.snapToRotation) ...[
+                    Text(
+                      'Rotation Snap Sensitivity (±${g.rotationSnapThresholdDeg.round()}°)',
+                    ),
+                    Slider(
+                      value: g.rotationSnapThresholdDeg.clamp(2.0, 12.0),
+                      min: 2.0,
+                      max: 12.0,
+                      divisions: 10,
+                      onChanged: (v) => c.updateGridSettings(
+                        g.copyWith(rotationSnapThresholdDeg: v),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

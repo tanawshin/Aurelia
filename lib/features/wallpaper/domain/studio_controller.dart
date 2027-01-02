@@ -79,6 +79,7 @@ class StudioController extends ChangeNotifier {
   bool get canRestoreOriginal => _current.originalSnapshotJson != null;
 
   List<AlignmentGuideLine> activeGuides = const [];
+  RotationGuideState? activeRotationGuide;
 
   // Drawing mode state
   bool isDrawingMode = false;
@@ -463,13 +464,13 @@ class StudioController extends ChangeNotifier {
     }
   }
 
-  /// 2. Text-Box Resizing: modifies container `width` (changes line wrapping)
-  /// without altering `fontSize` or visual `scale`.
+  /// 2. Text-Box Resizing: modifies container `width` (changes line wrapping
+  /// dynamically) without altering `fontSize`, visual `scale`, or position.
   void resizeTextBoxWidthLive(String id, double newWidth) {
     final el = _current.elements.where((e) => e.id == id).firstOrNull;
     if (el == null || el.locked) return;
     updateElement(
-      el.copyWith(width: newWidth.clamp(0.20, 0.96)),
+      el.copyWith(width: newWidth.clamp(0.14, 0.96)),
       recordHistory: false,
     );
   }
@@ -480,6 +481,31 @@ class StudioController extends ChangeNotifier {
     if (el == null || el.locked) return;
     updateElement(
       el.copyWith(scale: newScale.clamp(0.30, 3.5)),
+      recordHistory: false,
+    );
+  }
+
+  /// Dedicated rotation with magnetic angle snapping (0°, 45°, 90°, 135°, 180°,
+  /// 225°, 270°, 315°). Never alters element position, width, or font properties.
+  void rotateElementLive(String id, double rawRadians) {
+    final el = _current.elements.where((e) => e.id == id).firstOrNull;
+    if (el == null || el.locked) return;
+
+    final rotSnap = GridAlignmentEngine.computeRotationSnap(
+      rawRadians: rawRadians,
+      settings: gridSettings,
+    );
+
+    activeRotationGuide = RotationGuideState(
+      centerX: el.x,
+      centerY: el.y,
+      angleRadians: rotSnap.radians,
+      degrees: rotSnap.normalizedDegrees,
+      isSnapped: rotSnap.isSnapped,
+    );
+
+    updateElement(
+      el.copyWith(rotation: rotSnap.radians),
       recordHistory: false,
     );
   }
@@ -509,7 +535,7 @@ class StudioController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Live drag/scale/rotate with magnetic snapping & dynamic alignment guides.
+  /// Live drag/scale/rotate with independent position snapping & rotation snapping.
   void transformElementLive({
     required String id,
     required double x,
@@ -532,12 +558,30 @@ class StudioController extends ChangeNotifier {
 
     activeGuides = snap.guides;
 
+    double finalRotation = rotation;
+    if ((rotation - el.rotation).abs() > 0.002) {
+      final rotSnap = GridAlignmentEngine.computeRotationSnap(
+        rawRadians: rotation,
+        settings: gridSettings,
+      );
+      finalRotation = rotSnap.radians;
+      activeRotationGuide = RotationGuideState(
+        centerX: snap.x,
+        centerY: snap.y,
+        angleRadians: rotSnap.radians,
+        degrees: rotSnap.normalizedDegrees,
+        isSnapped: rotSnap.isSnapped,
+      );
+    } else {
+      activeRotationGuide = null;
+    }
+
     updateElement(
       el.copyWith(
         x: snap.x,
         y: snap.y,
         scale: scale.clamp(0.30, 3.5),
-        rotation: rotation,
+        rotation: finalRotation,
       ),
       recordHistory: false,
     );
@@ -583,6 +627,7 @@ class StudioController extends ChangeNotifier {
 
   void endTransformGesture(WallpaperComposition beforeGesture) {
     activeGuides = const [];
+    activeRotationGuide = null;
     _undoStack.add(beforeGesture);
     if (_undoStack.length > _maxHistory) _undoStack.removeAt(0);
     _redoStack.clear();

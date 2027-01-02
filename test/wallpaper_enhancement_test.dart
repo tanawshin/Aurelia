@@ -261,17 +261,17 @@ void main() {
     expect(modeB.elements.where((e) => e.kind == ElementKind.image), hasLength(2));
     expect(modeB.elements.any((e) => e.text.contains('Paragraph 8:')), isTrue);
 
-    // Mode C fit modes & multi-page generation
+    // Mode A fit modes & multi-page generation
     final crop = NoteToCompositionConverter.convert(
       note: note,
-      mode: NoteConversionMode.keepLayout,
+      mode: NoteConversionMode.preserveAppearance,
       fitMode: LayoutFitMode.crop,
     );
     expect(crop.elements.single.notePageData?.cropHeightFraction, lessThan(1.0));
 
     final freePos = NoteToCompositionConverter.convert(
       note: note,
-      mode: NoteConversionMode.keepLayout,
+      mode: NoteConversionMode.preserveAppearance,
       fitMode: LayoutFitMode.freePosition,
     );
     expect(freePos.elements.single.scale, 1.0);

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:marginalia/features/wallpaper/domain/composition_models.dart';
 import 'package:marginalia/features/wallpaper/domain/note_rich_text_parser.dart';
+import 'package:marginalia/features/wallpaper/domain/text_layout_metrics.dart';
 
 enum GridType {
   square('Square', 8),
@@ -31,6 +32,8 @@ class GridSettings {
     this.snapToElements = true,
     this.snapToEqualSpacing = true,
     this.snapSensitivity = 0.022,
+    this.snapToRotation = true,
+    this.rotationSnapThresholdDeg = 5.0,
   });
 
   final bool visible;
@@ -46,6 +49,8 @@ class GridSettings {
   final bool snapToElements;
   final bool snapToEqualSpacing;
   final double snapSensitivity;
+  final bool snapToRotation;
+  final double rotationSnapThresholdDeg;
 
   int get effectiveDivisions =>
       gridType == GridType.custom ? customDivisions.clamp(2, 12) : gridType.divisions;
@@ -71,6 +76,8 @@ class GridSettings {
     bool? snapToElements,
     bool? snapToEqualSpacing,
     double? snapSensitivity,
+    bool? snapToRotation,
+    double? rotationSnapThresholdDeg,
   }) {
     return GridSettings(
       visible: visible ?? this.visible,
@@ -86,6 +93,9 @@ class GridSettings {
       snapToElements: snapToElements ?? this.snapToElements,
       snapToEqualSpacing: snapToEqualSpacing ?? this.snapToEqualSpacing,
       snapSensitivity: (snapSensitivity ?? this.snapSensitivity).clamp(0.008, 0.045),
+      snapToRotation: snapToRotation ?? this.snapToRotation,
+      rotationSnapThresholdDeg:
+          (rotationSnapThresholdDeg ?? this.rotationSnapThresholdDeg).clamp(2.0, 12.0),
     );
   }
 
@@ -103,6 +113,8 @@ class GridSettings {
         'snapToElements': snapToElements,
         'snapToEqualSpacing': snapToEqualSpacing,
         'snapSensitivity': snapSensitivity,
+        'snapToRotation': snapToRotation,
+        'rotationSnapThresholdDeg': rotationSnapThresholdDeg,
       };
 
   factory GridSettings.fromJson(Map<String, dynamic> json) => GridSettings(
@@ -123,6 +135,10 @@ class GridSettings {
         snapToEqualSpacing: (json['snapToEqualSpacing'] as bool?) ?? true,
         snapSensitivity:
             ((json['snapSensitivity'] as num?)?.toDouble() ?? 0.022).clamp(0.008, 0.045),
+        snapToRotation: (json['snapToRotation'] as bool?) ?? true,
+        rotationSnapThresholdDeg:
+            ((json['rotationSnapThresholdDeg'] as num?)?.toDouble() ?? 5.0)
+                .clamp(2.0, 12.0),
       );
 }
 
@@ -147,6 +163,36 @@ class AlignmentGuideLine {
   bool get isEqualSpacing => kind == GuideKind.equalSpacing;
 }
 
+class RotationSnapResult {
+  const RotationSnapResult({
+    required this.radians,
+    required this.normalizedDegrees,
+    required this.snappedDegrees,
+  });
+
+  final double radians;
+  final double normalizedDegrees;
+  final double? snappedDegrees;
+
+  bool get isSnapped => snappedDegrees != null;
+}
+
+class RotationGuideState {
+  const RotationGuideState({
+    required this.centerX,
+    required this.centerY,
+    required this.angleRadians,
+    required this.degrees,
+    required this.isSnapped,
+  });
+
+  final double centerX;
+  final double centerY;
+  final double angleRadians;
+  final double degrees;
+  final bool isSnapped;
+}
+
 class ElementBounds {
   const ElementBounds({
     required this.left,
@@ -168,9 +214,9 @@ class ElementBounds {
   final double width;
   final double height;
 
-  /// Estimates normalized element bounds (0..1) inside the canonical canvas
-  /// so alignment, edge snapping, and distribution work consistently for all
-  /// element kinds across Editor, Preview, and Export.
+  /// Measures normalized element bounds (0..1) inside the canonical canvas
+  /// using actual [TextPainter] layout for text elements so alignment,
+  /// snapping, and safe-area checks match the real rendered glyphs.
   static ElementBounds estimate(
     CanvasElement el, {
     double aspectRatio = 9 / 19.5,
@@ -181,22 +227,27 @@ class ElementBounds {
 
     switch (el.kind) {
       case ElementKind.text:
-        final boxWidthPx = math.max(40.0, el.width * canvas.width);
-        final avgCharPx = math.max(4.5, el.fontSize * 0.54 + el.letterSpacing);
-        final charsPerLine = math.max(6, (boxWidthPx / avgCharPx).floor());
-        int totalLines = 0;
-        final text = el.text.isEmpty ? ' ' : el.text;
-        for (final line in text.split('\n')) {
-          if (line.isEmpty) {
-            totalLines += 1;
-          } else {
-            totalLines += (line.length / charsPerLine).ceil();
+        final boxWidthPx = math.max(32.0, el.width * canvas.width);
+        try {
+          final layout = TextLayoutMetrics.measureTextElement(
+            el,
+            containerWidth: boxWidthPx,
+          );
+          h = ((layout.contentHeight / canvas.height) * el.scale)
+              .clamp(0.03, 2.0);
+        } catch (_) {
+          // Pure Dart fallback when Flutter text binding is unavailable
+          final avgCharPx = math.max(4.5, el.fontSize * 0.54 + el.letterSpacing);
+          final charsPerLine = math.max(6, (boxWidthPx / avgCharPx).floor());
+          int totalLines = 0;
+          final text = el.text.isEmpty ? ' ' : el.text;
+          for (final line in text.split('\n')) {
+            totalLines += line.isEmpty ? 1 : (line.length / charsPerLine).ceil();
           }
+          final padPx = el.textBgStyle == TextBgStyle.none ? 4.0 : 20.0;
+          final heightPx = totalLines * el.fontSize * el.lineSpacing + padPx;
+          h = ((heightPx / canvas.height) * el.scale).clamp(0.03, 2.0);
         }
-        final padPx = el.textBgStyle == TextBgStyle.none ? 4.0 : 20.0;
-        final heightPx =
-            totalLines * el.fontSize * el.lineSpacing + padPx;
-        h = ((heightPx / canvas.height) * el.scale).clamp(0.035, 1.5);
       case ElementKind.notePage:
         final data = el.notePageData;
         final boxWidthPx = math.max(80.0, el.width * canvas.width) -
@@ -278,6 +329,60 @@ class _SnapCandidate {
 class GridAlignmentEngine {
   static const double snapThreshold = 0.022;
   static const double canvasMargin = 0.06;
+  static const List<double> snapAnglesDeg = [
+    0.0,
+    45.0,
+    90.0,
+    135.0,
+    180.0,
+    225.0,
+    270.0,
+    315.0,
+  ];
+
+  /// Computes magnetic angle snapping independently of position snapping.
+  static RotationSnapResult computeRotationSnap({
+    required double rawRadians,
+    required GridSettings settings,
+  }) {
+    final rawDeg = rawRadians * 180.0 / math.pi;
+    final normDeg = ((rawDeg % 360.0) + 360.0) % 360.0;
+
+    if (!settings.snapToRotation) {
+      return RotationSnapResult(
+        radians: rawRadians,
+        normalizedDegrees: normDeg,
+        snappedDegrees: null,
+      );
+    }
+
+    final threshold = settings.rotationSnapThresholdDeg;
+    double? bestAngle;
+    double bestDist = double.infinity;
+
+    for (final target in snapAnglesDeg) {
+      final diff = ((normDeg - target + 540.0) % 360.0) - 180.0;
+      final dist = diff.abs();
+      if (dist <= threshold && dist < bestDist) {
+        bestDist = dist;
+        bestAngle = target;
+      }
+    }
+
+    if (bestAngle != null) {
+      return RotationSnapResult(
+        radians: bestAngle * math.pi / 180.0,
+        normalizedDegrees: bestAngle,
+        snappedDegrees: bestAngle,
+      );
+    }
+
+    return RotationSnapResult(
+      radians: rawRadians,
+      normalizedDegrees: normDeg,
+      snappedDegrees: null,
+    );
+  }
 
   /// Computes snapped (x, y) coordinates and active temporary alignment guides
   /// for a moving element relative to the canvas, grid, edges, and all other elements.

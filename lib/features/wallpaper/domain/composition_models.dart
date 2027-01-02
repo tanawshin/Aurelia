@@ -9,7 +9,6 @@ const _uuid = Uuid();
 enum NoteConversionMode {
   preserveAppearance('Preserve Note Appearance'),
   customise('Customise as Wallpaper'),
-  keepLayout('Keep Original Note Layout'),
   scratch('Blank Canvas');
 
   const NoteConversionMode(this.label);
@@ -950,10 +949,12 @@ class WallpaperComposition {
         id: json['id'] as String,
         name: (json['name'] as String?) ?? 'Untitled Wallpaper',
         sourceNoteId: json['sourceNoteId'] as String?,
-        conversionMode: NoteConversionMode.values.firstWhere(
-          (m) => m.name == json['conversionMode'],
-          orElse: () => NoteConversionMode.scratch,
-        ),
+        conversionMode: json['conversionMode'] == 'keepLayout'
+            ? NoteConversionMode.preserveAppearance
+            : NoteConversionMode.values.firstWhere(
+                (m) => m.name == json['conversionMode'],
+                orElse: () => NoteConversionMode.scratch,
+              ),
         layoutFitMode: LayoutFitMode.values.firstWhere(
           (m) => m.name == json['layoutFitMode'],
           orElse: () => LayoutFitMode.scaleToFit,
