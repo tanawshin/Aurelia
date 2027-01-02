@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:marginalia/core/richtext/rich_text_document.dart';
 import 'package:marginalia/features/wallpaper/domain/composition_models.dart';
 import 'package:marginalia/features/wallpaper/domain/grid_alignment_engine.dart';
 import 'package:marginalia/features/wallpaper/domain/note_rich_text_parser.dart';
@@ -851,16 +852,22 @@ class _ElementLayerState extends State<_ElementLayer> {
           ..strokeWidth = el.strokeWidth
           ..color = Color(el.strokeColorValue ?? 0xFF000000),
       );
-      final strokeSpan = el.parseRichText
-          ? NoteRichTextParser.buildTextSpan(
-              text: layout.textSpan.toPlainText(),
-              baseStyle: strokeStyle,
-              headingStyle: strokeStyle.copyWith(fontWeight: FontWeight.w700),
-              quoteAccentColor: Color(el.strokeColorValue ?? 0xFF000000),
-              forceItalic: el.italic,
-              forceUnderline: el.underline,
+      final strokeDoc = el.richSpans.isNotEmpty
+          ? RichTextDocument(
+              plainText: layout.textSpan.toPlainText(),
+              spans: el.richSpans,
             )
-          : TextSpan(text: layout.textSpan.toPlainText(), style: strokeStyle);
+          : (el.parseRichText
+              ? RichTextDocument.fromMarkup(layout.textSpan.toPlainText())
+              : RichTextDocument(plainText: layout.textSpan.toPlainText()));
+      final strokeSpan = strokeDoc.buildTextSpan(
+        baseStyle: strokeStyle,
+        headingStyle: strokeStyle.copyWith(fontWeight: FontWeight.w700),
+        quoteAccentColor: Color(el.strokeColorValue ?? 0xFF000000),
+        forceItalic: el.italic,
+        forceUnderline: el.underline,
+        parseBlockPrefixes: el.parseRichText && el.richSpans.isEmpty,
+      );
       textWidget = Stack(
         children: [
           buildRich(strokeSpan),

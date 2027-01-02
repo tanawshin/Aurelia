@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:intl/intl.dart';
 import 'package:marginalia/core/database/app_database.dart';
+import 'package:marginalia/core/richtext/rich_text_document.dart';
 import 'package:marginalia/core/theme/marginalia_theme.dart';
 import 'package:marginalia/features/wallpaper/domain/composition_models.dart';
 import 'package:marginalia/features/wallpaper/domain/grid_alignment_engine.dart';
@@ -240,6 +241,7 @@ class NoteToCompositionConverter {
     final isPagedSection = fitMode == LayoutFitMode.section && sections.length > 1;
     final bodyText =
         fitMode == LayoutFitMode.section ? sections[safeIdx] : note.content;
+    final parsedBody = RichTextDocument.fromMarkup(bodyText);
 
     // Keep title & creation date OUT of the embedded NotePageElementData so they
     // never appear unless explicitly enabled — and when enabled, they are added
@@ -248,7 +250,8 @@ class NoteToCompositionConverter {
       title: '',
       createdAtLabel: '',
       showCreatedDate: false,
-      body: bodyText,
+      body: parsedBody.plainText,
+      richSpans: parsedBody.spans,
       titleFontId: titleFontId,
       titleFontSize: 24.0,
       coverImagePath: safeIdx == 0 ? note.coverImagePath : null,
@@ -438,16 +441,26 @@ class NoteToCompositionConverter {
           .trim();
       if (cleaned.isEmpty) continue;
 
+      final parsedBlock = RichTextDocument.fromMarkup(cleaned);
+      final blockText =
+          isQuote ? '“${parsedBlock.plainText}”' : parsedBlock.plainText;
+      final blockSpans = isQuote
+          ? parsedBlock.spans
+              .map((s) => s.copyWith(start: s.start + 1, end: s.end + 1))
+              .toList()
+          : parsedBlock.spans;
+
       placeText(
         CanvasElement(
           id: _uuid.v4(),
           kind: ElementKind.text,
-          text: isQuote ? '“$cleaned”' : cleaned,
+          text: blockText,
+          richSpans: blockSpans,
           fontId: isQuote || isHeading ? titleFontId : bodyFontId,
           fontSize: isHeading ? 21.0 : bodySize,
           fontWeight: isHeading ? 600 : bodyWeight,
           italic: isQuote,
-          parseRichText: true,
+          parseRichText: false,
           colorValue: defaultTextColor,
           lineSpacing: lineSpacing,
           letterSpacing: letterSpacing,

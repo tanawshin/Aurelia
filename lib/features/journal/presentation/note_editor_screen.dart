@@ -8,6 +8,8 @@ import 'package:intl/intl.dart';
 import 'package:marginalia/core/autosave/autosave_controller.dart';
 import 'package:marginalia/core/database/app_database.dart';
 import 'package:marginalia/core/fonts/aurelia_fonts.dart';
+import 'package:marginalia/core/richtext/rich_text_editing_controller.dart';
+import 'package:marginalia/core/richtext/rich_text_format_bar.dart';
 import 'package:marginalia/core/theme/botanical_decorations.dart';
 import 'package:marginalia/core/theme/theme_provider.dart';
 import 'package:marginalia/features/attachments/data/attachments_repository.dart';
@@ -28,7 +30,7 @@ class NoteEditorScreen extends ConsumerStatefulWidget {
 
 class _NoteEditorScreenState extends ConsumerState<NoteEditorScreen> {
   final _titleController = TextEditingController();
-  final _contentController = TextEditingController();
+  final _contentController = RichTextEditingController();
   final _scrollController = ScrollController();
   final _imagePicker = ImagePicker();
 
@@ -66,9 +68,10 @@ class _NoteEditorScreenState extends ConsumerState<NoteEditorScreen> {
     );
 
     _titleController.text = initial.title;
-    _contentController.text = initial.content;
-    final clampedCursor = initial.cursor.clamp(0, initial.content.length);
-    _contentController.selection = TextSelection.collapsed(offset: clampedCursor);
+    _contentController.loadFromMarkup(
+      initial.content,
+      cursorOffset: initial.cursor,
+    );
 
     _titleController.addListener(_onTextChanged);
     _contentController.addListener(_onTextChanged);
@@ -96,7 +99,7 @@ class _NoteEditorScreenState extends ConsumerState<NoteEditorScreen> {
     final scroll = _scrollController.hasClients ? _scrollController.offset : 0.0;
     _autosave?.onChanged(
       title: _titleController.text,
-      content: _contentController.text,
+      content: _contentController.toStorageMarkup(),
       cursorOffset: cursor < 0 ? 0 : cursor,
       scrollOffset: scroll,
     );
@@ -113,19 +116,8 @@ class _NoteEditorScreenState extends ConsumerState<NoteEditorScreen> {
     super.dispose();
   }
 
-  void _insertFormatting(String prefix, [String suffix = '']) {
-    final text = _contentController.text;
-    final sel = _contentController.selection;
-    final start = sel.start < 0 ? text.length : sel.start;
-    final end = sel.end < 0 ? text.length : sel.end;
-    final selected = text.substring(start, end);
-    final updated = text.replaceRange(start, end, '$prefix$selected$suffix');
-    _contentController.value = TextEditingValue(
-      text: updated,
-      selection: TextSelection.collapsed(
-        offset: start + prefix.length + selected.length,
-      ),
-    );
+  void _insertFormatting(String prefix) {
+    _contentController.insertBlockPrefix(prefix);
   }
 
   Future<void> _attachImage(ImageSource source) async {
@@ -451,50 +443,129 @@ class _NoteEditorScreenState extends ConsumerState<NoteEditorScreen> {
                               bottom: BorderSide(color: theme.borderColor),
                             ),
                           ),
-                          child: ListView(
-                            scrollDirection: Axis.horizontal,
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            children: [
-                              _FormatBtn(icon: Icons.title_rounded, tooltip: 'Heading', onTap: () => _insertFormatting('\n## ')),
-                              _FormatBtn(icon: Icons.format_bold_rounded, tooltip: 'Bold', onTap: () => _insertFormatting('**', '**')),
-                              _FormatBtn(icon: Icons.format_italic_rounded, tooltip: 'Italic', onTap: () => _insertFormatting('*', '*')),
-                              _FormatBtn(icon: Icons.format_quote_rounded, tooltip: 'Quotation', onTap: () => _insertFormatting('\n> ')),
-                              _FormatBtn(icon: Icons.format_list_bulleted_rounded, tooltip: 'List', onTap: () => _insertFormatting('\n- ')),
-                              _FormatBtn(icon: Icons.image_outlined, tooltip: 'Attach image', onTap: () => _attachImage(ImageSource.gallery)),
-                              const VerticalDivider(indent: 10, endIndent: 10),
-                              _FormatBtn(
-                                icon: Icons.wallpaper_rounded,
-                                tooltip: 'Note Background',
-                                onTap: () => showNoteBackgroundSheet(
-                                  context: context,
-                                  ref: ref,
-                                  noteId: note.id,
-                                  theme: theme,
-                                  current: appearance,
-                                ),
-                              ),
-                              _FormatBtn(
-                                icon: Icons.font_download_outlined,
-                                tooltip: 'Note Typography',
-                                onTap: () => showNoteTypographySheet(
-                                  context: context,
-                                  ref: ref,
-                                  noteId: note.id,
-                                  theme: theme,
-                                  current: typo,
-                                ),
-                              ),
-                              _FormatBtn(
-                                icon: Icons.auto_awesome_mosaic_outlined,
-                                tooltip: 'Create Wallpaper',
-                                onTap: () async {
-                                  await _autosave?.flushNow();
-                                  if (context.mounted) {
-                                    context.push('/note/${note.id}/wallpaper');
-                                  }
-                                },
-                              ),
-                            ],
+                          child: ListenableBuilder(
+                            listenable: _contentController,
+                            builder: (context, _) {
+                              return ListView(
+                                scrollDirection: Axis.horizontal,
+                                padding: const EdgeInsets.symmetric(horizontal: 12),
+                                children: [
+                                  _FormatBtn(
+                                    icon: Icons.title_rounded,
+                                    tooltip: 'Heading',
+                                    onTap: () => _insertFormatting('\n## '),
+                                  ),
+                                  RichFormatToggleButton(
+                                    key: const Key('note_format_bold'),
+                                    icon: Icons.format_bold_rounded,
+                                    tooltip: 'Bold',
+                                    state: _contentController.boldState,
+                                    activeColor: theme.primaryAccent,
+                                    activeIconColor: theme.cardBg,
+                                    inactiveIconColor: theme.primaryText,
+                                    onTap: _contentController.toggleBold,
+                                  ),
+                                  RichFormatToggleButton(
+                                    key: const Key('note_format_italic'),
+                                    icon: Icons.format_italic_rounded,
+                                    tooltip: 'Italic',
+                                    state: _contentController.italicState,
+                                    activeColor: theme.primaryAccent,
+                                    activeIconColor: theme.cardBg,
+                                    inactiveIconColor: theme.primaryText,
+                                    onTap: _contentController.toggleItalic,
+                                  ),
+                                  Tooltip(
+                                    message: 'Undo',
+                                    child: InkWell(
+                                      key: const Key('note_format_undo'),
+                                      borderRadius: BorderRadius.circular(8),
+                                      onTap: _contentController.canUndo
+                                          ? _contentController.undo
+                                          : null,
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                                        child: Icon(
+                                          Icons.undo_rounded,
+                                          size: 19,
+                                          color: _contentController.canUndo
+                                              ? theme.primaryText
+                                              : theme.secondaryText.withValues(alpha: 0.35),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  Tooltip(
+                                    message: 'Redo',
+                                    child: InkWell(
+                                      key: const Key('note_format_redo'),
+                                      borderRadius: BorderRadius.circular(8),
+                                      onTap: _contentController.canRedo
+                                          ? _contentController.redo
+                                          : null,
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                                        child: Icon(
+                                          Icons.redo_rounded,
+                                          size: 19,
+                                          color: _contentController.canRedo
+                                              ? theme.primaryText
+                                              : theme.secondaryText.withValues(alpha: 0.35),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  _FormatBtn(
+                                    icon: Icons.format_quote_rounded,
+                                    tooltip: 'Quotation',
+                                    onTap: () => _insertFormatting('\n> '),
+                                  ),
+                                  _FormatBtn(
+                                    icon: Icons.format_list_bulleted_rounded,
+                                    tooltip: 'List',
+                                    onTap: () => _insertFormatting('\n- '),
+                                  ),
+                                  _FormatBtn(
+                                    icon: Icons.image_outlined,
+                                    tooltip: 'Attach image',
+                                    onTap: () => _attachImage(ImageSource.gallery),
+                                  ),
+                                  const VerticalDivider(indent: 10, endIndent: 10),
+                                  _FormatBtn(
+                                    icon: Icons.wallpaper_rounded,
+                                    tooltip: 'Note Background',
+                                    onTap: () => showNoteBackgroundSheet(
+                                      context: context,
+                                      ref: ref,
+                                      noteId: note.id,
+                                      theme: theme,
+                                      current: appearance,
+                                    ),
+                                  ),
+                                  _FormatBtn(
+                                    icon: Icons.font_download_outlined,
+                                    tooltip: 'Note Typography',
+                                    onTap: () => showNoteTypographySheet(
+                                      context: context,
+                                      ref: ref,
+                                      noteId: note.id,
+                                      theme: theme,
+                                      current: typo,
+                                    ),
+                                  ),
+                                  _FormatBtn(
+                                    icon: Icons.auto_awesome_mosaic_outlined,
+                                    tooltip: 'Create Wallpaper',
+                                    onTap: () async {
+                                      await _autosave?.flushNow();
+                                      if (context.mounted) {
+                                        context.push('/note/${note.id}/wallpaper');
+                                      }
+                                    },
+                                  ),
+                                ],
+                              );
+                            },
                           ),
                         ),
 

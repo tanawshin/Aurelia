@@ -6,6 +6,9 @@ import 'package:image_picker/image_picker.dart';
 import 'package:marginalia/core/fonts/aurelia_fonts.dart';
 import 'package:marginalia/core/fonts/font_picker_sheet.dart';
 import 'package:marginalia/core/providers.dart';
+import 'package:marginalia/core/richtext/rich_text_document.dart';
+import 'package:marginalia/core/richtext/rich_text_editing_controller.dart';
+import 'package:marginalia/core/richtext/rich_text_format_bar.dart';
 import 'package:marginalia/core/theme/theme_provider.dart';
 import 'package:marginalia/features/attachments/data/attachments_repository.dart';
 import 'package:marginalia/features/connections/data/connections_repository.dart';
@@ -194,39 +197,177 @@ class _WallpaperEditorScreenState extends ConsumerState<WallpaperEditorScreen> {
 
   Future<void> _editTextDialog(CanvasElement el) async {
     final isNotePage = el.kind == ElementKind.notePage;
-    final ctrl = TextEditingController(
-      text: isNotePage ? (el.notePageData?.body ?? el.text) : el.text,
-    );
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(isNotePage ? 'Edit Note Copy Body' : 'Edit Text'),
-        content: TextField(
-          controller: ctrl,
-          maxLines: 6,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: 'Write your text…'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Apply'),
-          ),
-        ],
-      ),
-    );
-    if (ok == true) {
-      if (isNotePage && el.notePageData != null) {
-        _controller?.updateElement(
-          el.copyWith(notePageData: el.notePageData!.copyWith(body: ctrl.text)),
+    final theme = ref.read(themeProvider).activeTheme;
+    final font = AureliaFonts.byId(el.fontId);
+
+    final RichTextDocument initialDoc;
+    if (isNotePage) {
+      final data = el.notePageData;
+      if (data != null && data.richSpans.isNotEmpty) {
+        initialDoc = RichTextDocument(
+          plainText: data.body,
+          spans: data.richSpans,
         );
       } else {
-        _controller?.updateElement(el.copyWith(text: ctrl.text));
+        initialDoc = RichTextDocument.fromMarkup(data?.body ?? el.text);
       }
+    } else if (el.richSpans.isNotEmpty) {
+      initialDoc = RichTextDocument(plainText: el.text, spans: el.richSpans);
+    } else if (el.parseRichText) {
+      initialDoc = RichTextDocument.fromMarkup(el.text);
+    } else {
+      initialDoc = RichTextDocument(plainText: el.text);
+    }
+
+    final ctrl = RichTextEditingController(initialDocument: initialDoc);
+    try {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(
+            isNotePage ? 'Edit & Format Note Body' : 'Edit & Format Text',
+          ),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  height: 40,
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  decoration: BoxDecoration(
+                    color: theme.secondaryBg,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: theme.borderColor),
+                  ),
+                  child: ListenableBuilder(
+                    listenable: ctrl,
+                    builder: (_, _) => Row(
+                      children: [
+                        RichFormatToggleButton(
+                          key: const Key('wp_rich_bold'),
+                          icon: Icons.format_bold_rounded,
+                          tooltip: 'Bold',
+                          state: ctrl.boldState,
+                          activeColor: theme.primaryAccent,
+                          activeIconColor: theme.cardBg,
+                          inactiveIconColor: theme.primaryText,
+                          onTap: ctrl.toggleBold,
+                        ),
+                        RichFormatToggleButton(
+                          key: const Key('wp_rich_italic'),
+                          icon: Icons.format_italic_rounded,
+                          tooltip: 'Italic',
+                          state: ctrl.italicState,
+                          activeColor: theme.primaryAccent,
+                          activeIconColor: theme.cardBg,
+                          inactiveIconColor: theme.primaryText,
+                          onTap: ctrl.toggleItalic,
+                        ),
+                        const VerticalDivider(indent: 8, endIndent: 8),
+                        Tooltip(
+                          message: 'Undo',
+                          child: InkWell(
+                            key: const Key('wp_rich_undo'),
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: ctrl.canUndo ? ctrl.undo : null,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 6,
+                              ),
+                              child: Icon(
+                                Icons.undo_rounded,
+                                size: 19,
+                                color: ctrl.canUndo
+                                    ? theme.primaryText
+                                    : theme.secondaryText
+                                        .withValues(alpha: 0.35),
+                              ),
+                            ),
+                          ),
+                        ),
+                        Tooltip(
+                          message: 'Redo',
+                          child: InkWell(
+                            key: const Key('wp_rich_redo'),
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: ctrl.canRedo ? ctrl.redo : null,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 6,
+                              ),
+                              child: Icon(
+                                Icons.redo_rounded,
+                                size: 19,
+                                color: ctrl.canRedo
+                                    ? theme.primaryText
+                                    : theme.secondaryText
+                                        .withValues(alpha: 0.35),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                TextField(
+                  key: const Key('wp_rich_text_field'),
+                  controller: ctrl,
+                  maxLines: 6,
+                  minLines: 3,
+                  autofocus: true,
+                  style: font.apply(
+                    fontSize: 16.0,
+                    color: theme.primaryText,
+                    height: 1.45,
+                  ),
+                  decoration: const InputDecoration(
+                    hintText: 'Select words to apply Bold or Italic…',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const Key('wp_rich_apply'),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Apply'),
+            ),
+          ],
+        ),
+      );
+      if (ok == true) {
+        if (isNotePage && el.notePageData != null) {
+          _controller?.updateElement(
+            el.copyWith(
+              notePageData: el.notePageData!.copyWith(
+                body: ctrl.document.plainText,
+                richSpans: ctrl.document.spans,
+              ),
+            ),
+          );
+        } else {
+          _controller?.updateElement(
+            el.copyWith(
+              text: ctrl.document.plainText,
+              richSpans: ctrl.document.spans,
+              parseRichText: false,
+            ),
+          );
+        }
+      }
+    } finally {
+      ctrl.dispose();
     }
   }
 
@@ -885,6 +1026,15 @@ class _WallpaperEditorScreenState extends ConsumerState<WallpaperEditorScreen> {
                         selected: el.shadowEnabled,
                         onSelected: (v) =>
                             c.updateElement(el.copyWith(shadowEnabled: v)),
+                      ),
+                      ActionChip(
+                        key: const Key('wp_format_selection_chip'),
+                        avatar: const Icon(Icons.format_bold_rounded, size: 16),
+                        label: const Text('Format Selection'),
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          _editTextDialog(el);
+                        },
                       ),
                     ],
                   ),

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:ui';
 
+import 'package:marginalia/core/richtext/rich_text_document.dart';
 import 'package:marginalia/features/wallpaper/domain/grid_alignment_engine.dart';
 import 'package:uuid/uuid.dart';
 
@@ -180,6 +181,7 @@ class NotePageElementData {
     this.createdAtLabel = '',
     this.showCreatedDate = true,
     this.body = '',
+    this.richSpans = const [],
     this.titleFontId = 'libre_baskerville',
     this.titleFontSize = 24.0,
     this.coverImagePath,
@@ -214,6 +216,7 @@ class NotePageElementData {
   final String createdAtLabel;
   final bool showCreatedDate;
   final String body;
+  final List<InlineFormatSpan> richSpans;
   final String titleFontId;
   final double titleFontSize;
   final String? coverImagePath;
@@ -250,6 +253,7 @@ class NotePageElementData {
     String? createdAtLabel,
     bool? showCreatedDate,
     String? body,
+    List<InlineFormatSpan>? richSpans,
     String? titleFontId,
     double? titleFontSize,
     String? coverImagePath,
@@ -284,6 +288,7 @@ class NotePageElementData {
       createdAtLabel: createdAtLabel ?? this.createdAtLabel,
       showCreatedDate: showCreatedDate ?? this.showCreatedDate,
       body: body ?? this.body,
+      richSpans: richSpans ?? this.richSpans,
       titleFontId: titleFontId ?? this.titleFontId,
       titleFontSize: titleFontSize ?? this.titleFontSize,
       coverImagePath: coverImagePath ?? this.coverImagePath,
@@ -328,6 +333,7 @@ class NotePageElementData {
         'createdAtLabel': createdAtLabel,
         'showCreatedDate': showCreatedDate,
         'body': body,
+        'richSpans': richSpans.map((s) => s.toJson()).toList(),
         'titleFontId': titleFontId,
         'titleFontSize': titleFontSize,
         'coverImagePath': coverImagePath,
@@ -364,6 +370,12 @@ class NotePageElementData {
         createdAtLabel: (json['createdAtLabel'] as String?) ?? '',
         showCreatedDate: (json['showCreatedDate'] as bool?) ?? true,
         body: (json['body'] as String?) ?? '',
+        richSpans: (json['richSpans'] as List?)
+                ?.map((e) => InlineFormatSpan.fromJson(
+                      Map<String, dynamic>.from(e as Map),
+                    ))
+                .toList() ??
+            const [],
         titleFontId: (json['titleFontId'] as String?) ?? 'libre_baskerville',
         titleFontSize: (json['titleFontSize'] as num?)?.toDouble() ?? 24.0,
         coverImagePath: json['coverImagePath'] as String?,
@@ -546,6 +558,7 @@ class CanvasElement {
     this.locked = false,
     // Text properties
     this.text = '',
+    this.richSpans = const [],
     this.fontId = 'libre_baskerville',
     this.fontSize = 20.0,
     this.fontWeight = 400,
@@ -593,6 +606,7 @@ class CanvasElement {
 
   // Text
   final String text;
+  final List<InlineFormatSpan> richSpans;
   final String fontId;
   final double fontSize;
   final int fontWeight;
@@ -652,6 +666,7 @@ class CanvasElement {
     double? opacity,
     bool? locked,
     String? text,
+    List<InlineFormatSpan>? richSpans,
     String? fontId,
     double? fontSize,
     int? fontWeight,
@@ -692,6 +707,7 @@ class CanvasElement {
       opacity: opacity ?? this.opacity,
       locked: locked ?? this.locked,
       text: text ?? this.text,
+      richSpans: richSpans ?? this.richSpans,
       fontId: fontId ?? this.fontId,
       fontSize: fontSize ?? this.fontSize,
       fontWeight: fontWeight ?? this.fontWeight,
@@ -733,6 +749,7 @@ class CanvasElement {
         'opacity': opacity,
         'locked': locked,
         'text': text,
+        'richSpans': richSpans.map((s) => s.toJson()).toList(),
         'fontId': fontId,
         'fontSize': fontSize,
         'fontWeight': fontWeight,
@@ -775,6 +792,12 @@ class CanvasElement {
         opacity: (json['opacity'] as num?)?.toDouble() ?? 1.0,
         locked: (json['locked'] as bool?) ?? false,
         text: (json['text'] as String?) ?? '',
+        richSpans: (json['richSpans'] as List?)
+                ?.map((e) => InlineFormatSpan.fromJson(
+                      Map<String, dynamic>.from(e as Map),
+                    ))
+                .toList() ??
+            const [],
         fontId: (json['fontId'] as String?) ?? 'libre_baskerville',
         fontSize: (json['fontSize'] as num?)?.toDouble() ?? 20.0,
         fontWeight: (json['fontWeight'] as int?) ?? 400,

@@ -3,10 +3,10 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:marginalia/core/fonts/aurelia_fonts.dart';
+import 'package:marginalia/core/richtext/rich_text_document.dart';
 import 'package:marginalia/core/theme/botanical_decorations.dart';
 import 'package:marginalia/core/theme/marginalia_theme.dart';
 import 'package:marginalia/features/wallpaper/domain/composition_models.dart';
-import 'package:marginalia/features/wallpaper/domain/note_rich_text_parser.dart';
 
 /// Pure-content, high-resolution renderer for [ElementKind.notePage] that
 /// faithfully reproduces an Aurelia note's visual identity (cover image,
@@ -176,13 +176,19 @@ class NotePageRenderer extends StatelessWidget {
                       if (data.body.isNotEmpty)
                         RichText(
                           textAlign: align,
-                          text: NoteRichTextParser.buildTextSpan(
-                            text: data.body,
+                          text: (data.richSpans.isNotEmpty
+                                  ? RichTextDocument(
+                                      plainText: data.body,
+                                      spans: data.richSpans,
+                                    )
+                                  : RichTextDocument.fromMarkup(data.body))
+                              .buildTextSpan(
                             baseStyle: baseBodyStyle,
                             headingStyle: headingStyle,
                             quoteAccentColor: accentColor,
                             forceItalic: element.italic,
                             forceUnderline: element.underline,
+                            parseBlockPrefixes: true,
                           ),
                         ),
                     ],

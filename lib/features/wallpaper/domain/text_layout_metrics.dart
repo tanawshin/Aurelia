@@ -2,8 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:marginalia/core/fonts/aurelia_fonts.dart';
+import 'package:marginalia/core/richtext/rich_text_document.dart';
 import 'package:marginalia/features/wallpaper/domain/composition_models.dart';
-import 'package:marginalia/features/wallpaper/domain/note_rich_text_parser.dart';
 
 /// Single shared text-layout & measurement engine used identically by:
 /// 1. The interactive Wallpaper Studio Editor (text container + selection boundary)
@@ -90,19 +90,23 @@ class TextLayoutMetrics {
               : null,
         );
 
-    final TextSpan span;
-    if (el.parseRichText) {
-      span = NoteRichTextParser.buildTextSpan(
-        text: display,
-        baseStyle: baseStyle,
-        headingStyle: baseStyle.copyWith(fontWeight: FontWeight.w700),
-        quoteAccentColor: Color(el.borderColorValue),
-        forceItalic: el.italic,
-        forceUnderline: el.underline,
-      );
+    final RichTextDocument doc;
+    if (el.richSpans.isNotEmpty) {
+      doc = RichTextDocument(plainText: display, spans: el.richSpans);
+    } else if (el.parseRichText) {
+      doc = RichTextDocument.fromMarkup(display);
     } else {
-      span = TextSpan(text: display, style: baseStyle);
+      doc = RichTextDocument(plainText: display);
     }
+
+    final span = doc.buildTextSpan(
+      baseStyle: baseStyle,
+      headingStyle: baseStyle.copyWith(fontWeight: FontWeight.w700),
+      quoteAccentColor: Color(el.borderColorValue),
+      forceItalic: el.italic,
+      forceUnderline: el.underline,
+      parseBlockPrefixes: el.parseRichText && el.richSpans.isEmpty,
+    );
 
     final padH = el.textBgStyle == TextBgStyle.none
         ? 0.0
@@ -128,7 +132,10 @@ class TextLayoutMetrics {
     final lineCount = math.max(1, lines.length);
     final strokeExtra = el.strokeWidth > 0.2 ? el.strokeWidth : 0.0;
     // Small vertical safety allowance for cursive/italic overhang and descenders
-    final italicExtra = (el.italic || font.fontStyle == FontStyle.italic) ? 2.0 : 0.0;
+    final hasAnyItalic = el.italic ||
+        font.fontStyle == FontStyle.italic ||
+        doc.spans.any((s) => s.italic);
+    final italicExtra = hasAnyItalic ? 2.0 : 0.0;
     final renderedHeight =
         math.max(el.fontSize * el.lineSpacing, painter.height) +
             padV * 2 +
